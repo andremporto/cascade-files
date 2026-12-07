@@ -17,9 +17,59 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { getAssetUrl } from "../api/tauri";
+import { api, getAssetUrl } from "../api/tauri";
 import type { FileEntry } from "../types/files";
 import { useThemeFileIcon } from "../utils/iconCache";
+
+const MAX_DIRECT_THUMB_BYTES = 512 * 1024;
+const MAX_CACHED_THUMB_BYTES = 60 * 1024 * 1024;
+const MAX_THUMB_CONCURRENCY = 4;
+
+const thumbCache = new Map<string, string>();
+const thumbInFlight = new Map<string, Promise<string | null>>();
+const thumbQueue: Array<() => void> = [];
+let activeThumbs = 0;
+
+function pumpThumbQueue() {
+  while (activeThumbs < MAX_THUMB_CONCURRENCY && thumbQueue.length > 0) {
+    const next = thumbQueue.shift();
+    if (next) next();
+  }
+}
+
+function fetchThumbCached(path: string, maxDim: number, cacheKey: string): Promise<string | null> {
+  const hit = thumbCache.get(cacheKey);
+  if (hit) return Promise.resolve(hit);
+  const existing = thumbInFlight.get(cacheKey);
+  if (existing) return existing;
+
+  const p = new Promise<string | null>((resolve) => {
+    const start = () => {
+      activeThumbs++;
+      api
+        .getImageThumbnail(path, maxDim)
+        .then((out) => {
+          if (thumbCache.size >= 500) {
+            const firstKey = thumbCache.keys().next().value;
+            if (firstKey) thumbCache.delete(firstKey);
+          }
+          thumbCache.set(cacheKey, out);
+          resolve(out);
+        })
+        .catch(() => resolve(null))
+        .finally(() => {
+          activeThumbs = Math.max(0, activeThumbs - 1);
+          thumbInFlight.delete(cacheKey);
+          pumpThumbQueue();
+        });
+    };
+    thumbQueue.push(start);
+    pumpThumbQueue();
+  });
+
+  thumbInFlight.set(cacheKey, p);
+  return p;
+}
 
 export function PlaceIcon({ name, size = 16 }: { name: string; size?: number }) {
   const map: Record<string, typeof Home> = {
@@ -52,18 +102,51 @@ export function FileIcon({
   const [thumbFailed, setThumbFailed] = useState(false);
   const [themeFailed, setThemeFailed] = useState(false);
 
+  const isRasterThumbCandidate =
+    thumb && entry.category === "image" && entry.extension !== "svg" && !thumbFailed;
+  const needsCachedThumb =
+    isRasterThumbCandidate &&
+    entry.size > MAX_DIRECT_THUMB_BYTES &&
+    entry.size <= MAX_CACHED_THUMB_BYTES;
+  const thumbDim = size >= 48 ? 192 : 96;
+  const ver = `${entry.modified ?? 0}-${entry.size}${cacheBust ? `-${cacheBust}` : ""}`;
+  const cacheKey = `${entry.path}|${ver}|${thumbDim}`;
+  const [cachedThumbPath, setCachedThumbPath] = useState<string | null>(() =>
+    needsCachedThumb ? (thumbCache.get(cacheKey) ?? null) : null,
+  );
+
   useEffect(() => {
     setThumbFailed(false);
     setThemeFailed(false);
   }, [entry.path, entry.modified, entry.size, cacheBust]);
 
-  const maxThumbBytes = size >= 48 ? 2 * 1024 * 1024 : 512 * 1024;
-  const showThumb =
-    thumb &&
-    entry.category === "image" &&
-    entry.extension !== "svg" &&
-    entry.size <= maxThumbBytes &&
-    !thumbFailed;
+  useEffect(() => {
+    if (!needsCachedThumb) {
+      setCachedThumbPath(null);
+      return;
+    }
+    const hit = thumbCache.get(cacheKey);
+    if (hit) {
+      setCachedThumbPath(hit);
+      return;
+    }
+    let alive = true;
+    setCachedThumbPath(null);
+    void fetchThumbCached(entry.path, thumbDim, cacheKey).then((res) => {
+      if (alive && res) setCachedThumbPath(res);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [needsCachedThumb, entry.path, thumbDim, cacheKey]);
+
+  const directThumb = isRasterThumbCandidate && entry.size <= MAX_DIRECT_THUMB_BYTES;
+  const thumbSrc = directThumb
+    ? getAssetUrl(entry.path, ver)
+    : needsCachedThumb && cachedThumbPath
+      ? getAssetUrl(cachedThumbPath)
+      : null;
+  const showThumb = !!thumbSrc;
   const themeUrl = useThemeFileIcon(entry.name, entry.category !== "folder" && !showThumb);
 
   if (entry.category === "folder") {
@@ -77,13 +160,12 @@ export function FileIcon({
       />
     );
   }
-  if (showThumb) {
-    const ver = `${entry.modified ?? 0}-${entry.size}${cacheBust ? `-${cacheBust}` : ""}`;
+  if (thumbSrc) {
     return (
       <img
         className="thumb"
         style={{ width: size, height: size }}
-        src={getAssetUrl(entry.path, ver)}
+        src={thumbSrc}
         loading="lazy"
         decoding="async"
         draggable={false}

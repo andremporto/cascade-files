@@ -61,6 +61,8 @@ export const api = {
   searchFilesystem: (root: string, query: string, showHidden: boolean, maxResults?: number) =>
     invoke<FileEntry[]>("search_filesystem", { root, query, showHidden, maxResults }),
   rotateImageLeft: (path: string) => invoke<FileEntry>("rotate_image_left", { path }),
+  getImageThumbnail: (path: string, maxDim: number) =>
+    invoke<string>("get_image_thumbnail", { path, maxDim }),
   getTagsStore: () => invoke<TagsStore>("get_tags_store"),
   saveTagsStore: (store: TagsStore) => invoke<void>("save_tags_store", { store }),
   listTaggedEntries: (tagId: string) => invoke<FileEntry[]>("list_tagged_entries", { tagId }),

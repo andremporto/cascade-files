@@ -1888,6 +1888,23 @@ mod tests {
         assert!(!dst.exists(), "partial destination file should be removed on cancel");
         let _ = fs::remove_dir_all(&d);
     }
+
+    #[test]
+    fn render_image_thumb_cached_scales_large_png_and_caches() {
+        let d = tmpdir("thumb-cache");
+        let img_path = d.join("wide.png");
+        let pb = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, 400, 200).unwrap();
+        pb.savev(&img_path, "png", &[]).unwrap();
+
+        let out1 = render_image_thumb_cached(&img_path, 96).unwrap();
+        let out2 = render_image_thumb_cached(&img_path, 96).unwrap();
+        assert_eq!(out1, out2);
+        let scaled = gdk_pixbuf::Pixbuf::from_file(&out1).unwrap();
+        assert_eq!((scaled.width(), scaled.height()), (96, 48));
+
+        let _ = fs::remove_file(&out1);
+        let _ = fs::remove_dir_all(&d);
+    }
 }
 
 fn search_filesystem_sync(
@@ -2027,6 +2044,68 @@ fn rotate_image_left_sync(p: &Path) -> Result<FileEntry, String> {
 #[tauri::command]
 pub async fn rotate_image_left(path: String) -> Result<FileEntry, String> {
     tauri::async_runtime::spawn_blocking(move || rotate_image_left_sync(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+pub(crate) fn render_image_thumb_cached(path: &Path, max_dim: u32) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > 60 * 1024 * 1024 {
+        return Err("Imagem muito grande para miniatura.".into());
+    }
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let max_dim = max_dim.clamp(32, 256);
+    let key = format!("thumb|{}|{}|{}|{}", path.display(), mtime, meta.len(), max_dim);
+    let dir = preview_cache_dir();
+    let out_png = dir.join(format!("thumb_{}.png", fnv1a_hex(&key)));
+    if out_png.exists() && fs::metadata(&out_png).map(|m| m.len() > 0).unwrap_or(false) {
+        return Ok(out_png.to_string_lossy().to_string());
+    }
+
+    let ok_pixbuf = {
+        #[cfg(target_os = "linux")]
+        {
+            let dim = max_dim as i32;
+            gdk_pixbuf::Pixbuf::from_file_at_scale(path, dim, dim, true)
+                .ok()
+                .and_then(|pb| pb.savev(&out_png, "png", &[]).ok())
+                .is_some()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    };
+
+    if !ok_pixbuf {
+        let vf = format!(
+            "scale='min({max_dim},iw)':'min({max_dim},ih)':force_original_aspect_ratio=decrease"
+        );
+        let st = Command::new("ffmpeg")
+            .args(["-y", "-v", "error", "-i"])
+            .arg(path)
+            .args(["-vf", &vf, "-frames:v", "1"])
+            .arg(&out_png)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !st.success() || !fs::metadata(&out_png).map(|m| m.len() > 0).unwrap_or(false) {
+            let _ = fs::remove_file(&out_png);
+            return Err("Não foi possível gerar a miniatura.".into());
+        }
+    }
+
+    prune_cache(&dir, 400);
+    Ok(out_png.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn get_image_thumbnail(path: String, max_dim: u32) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || render_image_thumb_cached(Path::new(&path), max_dim))
         .await
         .map_err(|e| e.to_string())?
 }

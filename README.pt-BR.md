@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/andremporto/cascade-files/releases/latest"><img src="https://img.shields.io/badge/Release-v0.1.0-1F1E1C?style=flat-square" height="22" alt="Release" /></a>
+  <a href="https://github.com/andremporto/cascade-files/releases/latest"><img src="https://img.shields.io/badge/Release-v0.1.1-1F1E1C?style=flat-square" height="22" alt="Release" /></a>
   <img src="https://img.shields.io/badge/Plataforma-Linux%20%7C%20GNOME%20%7C%20Wayland-4C7BD9?style=flat-square&logo=linux&logoColor=white" height="22" alt="Plataforma" />
   <img src="https://img.shields.io/badge/Stack-Tauri%20v2%20%2B%20Rust%20%2B%20React-E05A4F?style=flat-square&logo=rust&logoColor=white" height="22" alt="Stack" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/Licença-MIT-2FA86E?style=flat-square" height="22" alt="Licença" /></a>
@@ -112,19 +112,19 @@ Baixe o pacote ideal para a sua distribuição Linux na página de [**Releases**
 
 ### 1. Debian / Ubuntu / Linux Mint / Pop!_OS (`.deb`)
 ```bash
-sudo apt install ./Cascade_0.1.0_amd64.deb
+sudo apt install ./Cascade_0.1.1_amd64.deb
 ```
 
 ### 2. Flatpak Universal (`.flatpak`)
 ```bash
-flatpak install --user ./Cascade_0.1.0_x86_64.flatpak
+flatpak install --user ./Cascade_0.1.1_x86_64.flatpak
 flatpak run com.cascade.files
 ```
 
 ### 3. AppImage Portátil (`.AppImage`)
 ```bash
-chmod +x ./Cascade_0.1.0_amd64.AppImage
-./Cascade_0.1.0_amd64.AppImage
+chmod +x ./Cascade_0.1.1_amd64.AppImage
+./Cascade_0.1.1_amd64.AppImage
 ```
 
 > Você pode verificar a integridade dos downloads com `sha256sum -c SHA256SUMS.txt` usando o arquivo anexado na Release.

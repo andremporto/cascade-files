@@ -181,6 +181,7 @@ pub fn run() {
             fs_ops::get_disk_space,
             fs_ops::search_filesystem,
             fs_ops::rotate_image_left,
+            fs_ops::get_image_thumbnail,
             system::get_sidebar_places,
             system::list_drives,
             system::eject_drive,
