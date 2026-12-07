@@ -39,17 +39,16 @@ Most Linux file managers force you to jump back and forth between folders, wait 
 - **Zero-freeze large transfers:** Copying or moving heavy folders to USB drives runs asynchronously in the background with a live progress card, speed readout, and instant **Cancel** button.
 - **See and reclaim disk space effortlessly:** Visual storage breakdown across internal and external drives plus a safe, one-click system cache cleaner.
 
-<p align="center">
-  <b>Jump to:</b>
-  <a href="#preview">🎬 Preview</a> ·
-  <a href="#gallery">📸 Gallery</a> ·
-  <a href="#features">✨ Features</a> ·
-  <a href="#installation">📦 Installation</a> ·
-  <a href="#shortcuts">⌨️ Shortcuts</a> ·
-  <a href="#privacy">🔒 Privacy</a> ·
-  <a href="#contributing">🤝 Contributing</a> ·
-  <a href="#support">☕ Support</a>
-</p>
+### 📑 Contents
+
+1. [🎬 Live Preview](#preview)
+2. [📸 Visual Gallery](#gallery)
+3. [✨ Features & Highlights](#features)
+4. [📦 Installation](#installation)
+5. [⌨️ Keyboard Shortcuts](#shortcuts)
+6. [🔒 Privacy & Security](#privacy)
+7. [🤝 Contributing](#contributing)
+8. [☕ Support the Project](#support)
 
 ---
 

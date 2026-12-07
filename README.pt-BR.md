@@ -39,17 +39,16 @@ A maioria dos gerenciadores de arquivos no Linux obriga você a ficar indo e vol
 - **Cópias grandes sem congelar:** Transferências pesadas para pendrives e HDs USB rodam em segundo plano em blocos, com cartão de progresso, velocidade em tempo real e botão **Cancelar**.
 - **Visão clara do disco e limpeza rápida:** Acompanhe o uso de armazenamento por categoria e libere espaço com segurança em poucos cliques.
 
-<p align="center">
-  <b>Ir para:</b>
-  <a href="#preview">🎬 Demonstração</a> ·
-  <a href="#gallery">📸 Galeria</a> ·
-  <a href="#features">✨ Recursos</a> ·
-  <a href="#installation">📦 Instalação</a> ·
-  <a href="#shortcuts">⌨️ Atalhos</a> ·
-  <a href="#privacy">🔒 Privacidade</a> ·
-  <a href="#contributing">🤝 Contribuir</a> ·
-  <a href="#support">☕ Apoiar</a>
-</p>
+### 📑 Índice
+
+1. [🎬 Demonstração](#preview)
+2. [📸 Galeria de Telas](#gallery)
+3. [✨ Recursos e Destaques](#features)
+4. [📦 Instalação](#installation)
+5. [⌨️ Atalhos de Teclado](#shortcuts)
+6. [🔒 Privacidade e Segurança](#privacy)
+7. [🤝 Contribuindo](#contributing)
+8. [☕ Apoie o Projeto](#support)
 
 ---
 

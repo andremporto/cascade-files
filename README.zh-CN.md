@@ -29,16 +29,15 @@
 
 ---
 
-<p align="center">
-  <b>快速跳转：</b>
-  <a href="#preview">🎬 动态演示</a> ·
-  <a href="#gallery">📸 界面预览</a> ·
-  <a href="#features">✨ 核心功能</a> ·
-  <a href="#installation">📦 安装方式</a> ·
-  <a href="#privacy">🔒 隐私安全</a> ·
-  <a href="#contributing">🤝 参与贡献</a> ·
-  <a href="#support">☕ 支持项目</a>
-</p>
+### 📑 目录
+
+1. [🎬 动态演示](#preview)
+2. [📸 界面预览](#gallery)
+3. [✨ 核心功能](#features)
+4. [📦 安装方式](#installation)
+5. [🔒 隐私与安全](#privacy)
+6. [🤝 参与贡献](#contributing)
+7. [☕ 支持项目](#support)
 
 <a id="preview"></a>
 ## 🎬 动态演示

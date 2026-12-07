@@ -29,16 +29,15 @@
 
 ---
 
-<p align="center">
-  <b>Ir a:</b>
-  <a href="#preview">🎬 Vista en Vivo</a> ·
-  <a href="#gallery">📸 Galería</a> ·
-  <a href="#features">✨ Características</a> ·
-  <a href="#installation">📦 Instalación</a> ·
-  <a href="#privacy">🔒 Privacidad</a> ·
-  <a href="#contributing">🤝 Contribuir</a> ·
-  <a href="#support">☕ Apoyar</a>
-</p>
+### 📑 Índice
+
+1. [🎬 Vista en Vivo](#preview)
+2. [📸 Galería Visual](#gallery)
+3. [✨ Características Principales](#features)
+4. [📦 Instalación](#installation)
+5. [🔒 Privacidad y Seguridad](#privacy)
+6. [🤝 Contribuir](#contributing)
+7. [☕ Apoyar el Proyecto](#support)
 
 <a id="preview"></a>
 ## 🎬 Vista en Vivo

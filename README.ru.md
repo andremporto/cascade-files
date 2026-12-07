@@ -29,16 +29,15 @@
 
 ---
 
-<p align="center">
-  <b>Разделы:</b>
-  <a href="#preview">🎬 Демонстрация</a> ·
-  <a href="#gallery">📸 Галерея</a> ·
-  <a href="#features">✨ Возможности</a> ·
-  <a href="#installation">📦 Установка</a> ·
-  <a href="#privacy">🔒 Приватность</a> ·
-  <a href="#contributing">🤝 Участие</a> ·
-  <a href="#support">☕ Поддержка</a>
-</p>
+### 📑 Содержание
+
+1. [🎬 Демонстрация](#preview)
+2. [📸 Галерея](#gallery)
+3. [✨ Основные возможности](#features)
+4. [📦 Установка](#installation)
+5. [🔒 Приватность и безопасность](#privacy)
+6. [🤝 Участие в разработке](#contributing)
+7. [☕ Поддержать проект](#support)
 
 <a id="preview"></a>
 ## 🎬 Демонстрация
