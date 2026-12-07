@@ -1,0 +1,77 @@
+# Contributing to Cascade
+
+Thank you for your interest in contributing to **Cascade**! Whether you are fixing a bug, improving accessibility, polishing the UI, or adding Linux desktop integrations, your help is very welcome.
+
+---
+
+## 🛠️ Development Setup
+
+### Prerequisites (Ubuntu / Debian)
+Install Node.js 22+, Rust (`rustup`), and the native Tauri / Linux media dependencies:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y \
+  libwebkit2gtk-4.1-dev \
+  build-essential \
+  curl \
+  wget \
+  file \
+  libxdo-dev \
+  libssl-dev \
+  libayatana-appindicator3-dev \
+  librsvg2-dev \
+  patchelf \
+  ffmpeg \
+  poppler-utils
+```
+
+### Run Locally
+```bash
+git clone https://github.com/andremporto/cascade-files.git
+cd cascade-files
+npm install
+npm run tauri dev
+```
+
+### Run Tests & Checks
+```bash
+# Frontend TypeScript + Vite build check
+npm run build
+
+# Rust unit tests
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+---
+
+## 📁 Project Structure
+
+```text
+cascade-files/
+├── src/                        # React + TypeScript frontend
+│   ├── api/tauri.ts            # Typed Tauri IPC wrappers
+│   ├── components/             # MillerColumns, TraditionalView, GalleryView, PreviewPanel, StorageView, CleanerView, etc.
+│   ├── types/files.ts          # Shared TypeScript interfaces
+│   ├── App.tsx                 # Tabs, navigation state, keyboard shortcuts, DnD, transfers
+│   └── App.css                 # Light & Dark themes and component styling
+├── src-tauri/                  # Rust backend (Tauri v2)
+│   └── src/
+│       ├── fs_ops.rs           # Directory listing, chunked copy/move, thumbnails, PDF/video previews
+│       ├── system.rs           # Drives, storage analysis, cleaner, GTK3 clipboard, tags, Flatpak host bridge
+│       ├── media_server.rs     # Localhost HTTP Range (206) server for smooth video/audio playback
+│       ├── psd_preview.rs      # PSD/PSB thumbnail & preview renderer
+│       └── models.rs           # Serde data models
+└── packaging/                  # .deb desktop entry & Flatpak manifest/scripts
+```
+
+---
+
+## 📝 Pull Request Guidelines
+
+1. Keep changes focused and well-scoped.
+2. Ensure `npm run build` and `cargo test --manifest-path src-tauri/Cargo.toml` pass with zero warnings.
+3. Avoid blocking the GTK main thread—use `tauri::async_runtime::spawn_blocking` for filesystem or subprocess operations.
+4. Use clear [Conventional Commits](https://www.conventionalcommits.org/) messages (e.g., `feat:`, `fix:`, `docs:`, `refactor:`).
+
+Thank you for helping make Linux file management faster and cleaner!

@@ -46,7 +46,9 @@ Most Linux file managers force you to jump back and forth between folders, wait 
   <a href="#features">✨ Features</a> ·
   <a href="#installation">📦 Installation</a> ·
   <a href="#shortcuts">⌨️ Shortcuts</a> ·
-  <a href="#privacy">🔒 Privacy</a>
+  <a href="#privacy">🔒 Privacy</a> ·
+  <a href="#contributing">🤝 Contributing</a> ·
+  <a href="#support">☕ Support</a>
 </p>
 
 ---
@@ -89,19 +91,26 @@ Most Linux file managers force you to jump back and forth between folders, wait 
 ---
 
 <a id="features"></a>
-## ✨ Key Features
+## ✨ Features & Highlights
 
-| Feature | Description |
-| :--- | :--- |
-| **4 View Modes** | Switch seamlessly between **Icons** (`Ctrl+1`), **List** (`Ctrl+2`), **Miller Columns** (`Ctrl+3`), and **Gallery** (`Ctrl+4`). |
-| **Quick Look (`Space`)** | Instant built-in preview for images, video (with HTTP Range streaming), audio, PDF pages, DOCX/ODT documents, PSD layers, and source code. |
-| **Tags & Folder Colors** | 7 Finder-compatible color tags (plus custom tags) and per-folder color tinting via context menu. |
-| **Storage Overview** | Interactive SVG donut chart with 6 categories (`Apps`, `Images`, `Documents`, `Videos`, `Audio`, `System & Other`) and live USB/external drive detection. |
-| **System Cleaner** | Passwordless cleanup for Trash, thumbnails, app/Flatpak caches, and `/tmp`, plus opt-in APT cache and `journalctl` cleanup via a single `pkexec` prompt. |
-| **Non-Blocking Transfers** | Multi-threaded chunked copy/move with live progress card, transfer speed, and instant **Cancel** button. |
-| **Editable Path Bar** | Click empty space in the breadcrumb (or `Ctrl+L`) to type/paste paths, or copy the current path in one click (`Ctrl+Shift+C`). |
-| **Tabs, Drag & Drop & OS Clipboard** | Reorderable tabs, full GTK3/GNOME clipboard sync (`Ctrl+C`/`Ctrl+X`/`Ctrl+V`), and cross-pane drag-and-drop. |
-| **Light & Dark Modes** | Crisp, balanced light theme designed for long work sessions alongside a comfortable dark theme. |
+- 🧭 **4 Seamless View Modes:**
+  - Switch instantly between **Icons** (`Ctrl+1`), **List** (`Ctrl+2`), **Miller Columns** (`Ctrl+3`), and **Gallery** (`Ctrl+4`).
+  - Automatic horizontal scroll keeps active columns comfortably in view even in deep project trees.
+- 🔍 **Built-in Quick Look (`Space`) & Live Media Preview:**
+  - Preview images (with zoom and EXIF/pixel dimensions), videos (backed by a local HTTP Range server for instant seeking), audio, multi-page PDFs, DOCX/ODT documents, PSD layers, and syntax-clean code.
+  - Smart hybrid thumbnail cache generates lightweight previews for large 4K screenshots and photos without inflating RAM.
+- 🏷️ **Finder-Style Tags & Custom Folder Colors:**
+  - Organize files with 7 classic color tags (plus custom tags) and filter across your workspace from the sidebar.
+  - Tint individual folders via right-click to visually group projects at a glance.
+- 💽 **Storage Overview & Live USB Detection:**
+  - Interactive donut chart breaking down **Apps**, **Images**, **Documents**, **Videos**, **Audio**, and **System & Other**.
+  - External SSDs and USB flash drives appear automatically below the main disk with quick **Open** and **Eject** actions.
+- 🧹 **Safe System Cleaner:**
+  - Passwordless user-space cleanup for Trash, media thumbnails, application/Flatpak caches, and `/tmp`.
+  - Optional admin tasks (APT package cache and old `journalctl` logs) executed with a single `pkexec` confirmation.
+- ⚡ **Zero-Freeze Background Transfers & OS Integration:**
+  - Chunked async copy/move with live progress card, speed indicator, and **Cancel** button that cleans up partial files.
+  - Reorderable tabs, editable/copyable path bar (`Ctrl+L` / `Ctrl+Shift+C`), cross-pane drag-and-drop, and full GTK3/GNOME clipboard sync.
 
 ---
 
@@ -127,27 +136,12 @@ chmod +x ./Cascade_0.1.1_amd64.AppImage
 ./Cascade_0.1.1_amd64.AppImage
 ```
 
-> Verify integrity at any time with `sha256sum -c SHA256SUMS.txt` using the checksum file attached to each GitHub Release.
-
----
-
-<a id="shortcuts"></a>
-## ⌨️ Keyboard Shortcuts
-
-| Shortcut | Action |
-| :--- | :--- |
-| `Ctrl+1` / `2` / `3` / `4` | Switch between Icons, List, Columns, and Gallery views |
-| `Space` | Open / close Quick Look preview |
-| `Ctrl+T` / `Ctrl+W` | New tab / Close current tab |
-| `Ctrl+L` | Edit or copy current path bar |
-| `Ctrl+Shift+C` | Copy selected item or folder path to clipboard |
-| `Ctrl+F` | Focus search bar (current folder or full disk) |
-| `Ctrl+H` | Toggle hidden files |
-| `Ctrl+Shift+N` | Create new folder |
-| `F2` / `Del` | Rename / Move to Trash |
-| `Alt+←` / `Alt+→` | Navigate Back / Forward |
-
----
+> [!TIP]
+> **Which format should I choose?**
+> - Use **`.deb`** on Ubuntu/Debian/Mint for the tightest native integration and smallest download (~3.5 MB).
+> - Use **`.flatpak`** on Fedora, Arch, openSUSE, or immutable distros.
+> - Use **`.AppImage`** if you want a single portable executable with zero installation.
+> - Verify any download with `sha256sum -c SHA256SUMS.txt` using the checksum file attached to each Release.
 
 <details>
 <summary>🛠️ <b>Build from Source (for developers)</b></summary>
@@ -169,15 +163,70 @@ npm run tauri build -- --bundles deb,appimage
 
 ---
 
-<a id="privacy"></a>
-## 🔒 Privacy & Local-First Architecture
+<a id="shortcuts"></a>
+## ⌨️ Keyboard Shortcuts
 
-- **100% Local & Offline:** Zero telemetry, zero analytics, zero external network requests.
-- All user preferences (tags, folder colors, pinned folders, window geometry) stay strictly in `~/.config/cascade-files/`.
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl+1` / `2` / `3` / `4` | Switch between Icons, List, Columns, and Gallery views |
+| `Space` | Open / close Quick Look preview |
+| `Ctrl+T` / `Ctrl+W` | New tab / Close current tab |
+| `Ctrl+L` | Edit or copy current path bar |
+| `Ctrl+Shift+C` | Copy selected item or folder path to clipboard |
+| `Ctrl+F` | Focus search bar (current folder or full disk) |
+| `Ctrl+H` | Toggle hidden files |
+| `Ctrl+Shift+N` | Create new folder |
+| `F2` / `Del` | Rename / Move to Trash |
+| `Alt+←` / `Alt+→` | Navigate Back / Forward |
 
 ---
 
-<div align="center">
-  <sub>© 2026 <strong>Cascade</strong> · MIT License</sub><br>
-  <sub>Built by <a href="https://andreporto.vercel.app/" target="_blank">André Porto</a></sub>
-</div>
+<a id="privacy"></a>
+## 🔒 Privacy & Security
+
+- **100% Local & Offline:** Zero telemetry, zero analytics, zero external network requests.
+- **User-Controlled Permissions:** System-level cleanup (`apt-get clean` / `journalctl`) only runs when explicitly selected and authorized via `pkexec`.
+- **Local Storage:** Preferences (tags, folder colors, pinned folders, window geometry) are persisted strictly in `~/.config/cascade-files/`.
+
+---
+
+<a id="contributing"></a>
+## 🤝 Contributing
+
+Contributions from the open-source community are warmly welcome! If you want to report a bug, suggest a feature, or submit PRs:
+
+1. **Fork** the repository.
+2. Create a feature branch (`git checkout -b feature/my-new-feature`).
+3. Commit your changes (`git commit -m 'feat: add awesome improvement'`).
+4. Push to your branch (`git push origin feature/my-new-feature`).
+5. Open a **Pull Request**.
+
+For detailed setup instructions, architecture overview, and build commands, check our [Contribution Guide (CONTRIBUTING.md)](CONTRIBUTING.md).
+
+---
+
+<a id="support"></a>
+## ☕ Support the Project
+
+If **Cascade** makes your daily Linux workflow faster and more enjoyable and you'd like to support continued development, consider buying me a coffee! ☕
+
+<table>
+  <tr>
+    <td align="center" width="190">
+      <img src="docs/media/pix-qrcode.png" alt="PIX QR Code — André Porto" width="168" />
+    </td>
+    <td>
+      <img src="https://img.shields.io/badge/PIX-Support%20via%20PIX-32BCAD?style=flat-square&logo=pix&logoColor=white" height="24" alt="Support via Pix" /><br /><br />
+      <b>PIX Key (Random):</b><br />
+      <code>883e07ea-968b-44eb-ba00-4ee5cef1221d</code><br /><br />
+      <sub><b>Recipient:</b> André Porto • Aracaju-SE, Brazil</sub><br />
+      <sub><i>Any amount is deeply appreciated and fuels upcoming features!</i></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 📄 License
+
+Distributed under the [MIT](LICENSE) License. Built for the open-source Linux community by <a href="https://andreporto.vercel.app/" target="_blank">André Porto</a>.

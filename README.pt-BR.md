@@ -46,7 +46,9 @@ A maioria dos gerenciadores de arquivos no Linux obriga você a ficar indo e vol
   <a href="#features">✨ Recursos</a> ·
   <a href="#installation">📦 Instalação</a> ·
   <a href="#shortcuts">⌨️ Atalhos</a> ·
-  <a href="#privacy">🔒 Privacidade</a>
+  <a href="#privacy">🔒 Privacidade</a> ·
+  <a href="#contributing">🤝 Contribuir</a> ·
+  <a href="#support">☕ Apoiar</a>
 </p>
 
 ---
@@ -89,19 +91,26 @@ A maioria dos gerenciadores de arquivos no Linux obriga você a ficar indo e vol
 ---
 
 <a id="features"></a>
-## ✨ Principais Recursos
+## ✨ Recursos e Destaques
 
-| Recurso | Descrição |
-| :--- | :--- |
-| **4 Modos de Visualização** | Alterne entre **Ícones** (`Ctrl+1`), **Lista** (`Ctrl+2`), **Colunas Miller** (`Ctrl+3`) e **Galeria** (`Ctrl+4`). |
-| **Quick Look (`Espaço`)** | Pré-visualização instantânea de imagens, vídeos (via streaming HTTP Range), áudios, PDFs, DOCX/ODT, PSD e código-fonte. |
-| **Tags e Cores de Pastas** | 7 tags coloridas estilo Finder (além de tags personalizadas) e coloração individual de pastas pelo menu de contexto. |
-| **Armazenamento** | Gráfico donut em SVG com 6 categorias (`Aplicativos`, `Imagens`, `Documentos`, `Vídeos`, `Áudios`, `Sistema e Outros`) e detecção dinâmica de pendrives/HDs externos. |
-| **Limpeza do Sistema** | Limpeza sem senha para Lixeira, miniaturas, caches de apps/Flatpak e `/tmp`, além de cache APT e logs do `journalctl` com confirmação única via `pkexec`. |
-| **Transferências Assíncronas** | Cópia e movimentação em blocos em segundo plano com cartão de progresso, velocidade e botão **Cancelar**. |
-| **Barra de Caminho Editável** | Clique no espaço vazio da barra (ou `Ctrl+L`) para digitar/colar caminhos, ou copie o caminho atual em um clique (`Ctrl+Shift+C`). |
-| **Abas, Arrastar e Soltar e Clipboard** | Abas reordenáveis, sincronização nativa com a área de transferência GTK3/GNOME e arrastar e soltar entre colunas, barra lateral e Lixeira. |
-| **Modos Claro e Escuro** | Visual claro suave pensado para longas jornadas de trabalho e tema escuro elegante com excelente legibilidade. |
+- 🧭 **4 Modos de Visualização Integrados:**
+  - Alterne instantaneamente entre **Ícones** (`Ctrl+1`), **Lista** (`Ctrl+2`), **Colunas Miller** (`Ctrl+3`) e **Galeria** (`Ctrl+4`).
+  - Rolagem horizontal automática mantém as colunas ativas visíveis mesmo em árvores de pastas muito profundas.
+- 🔍 **Quick Look Embutido (`Espaço`) e Pré-visualização Rica:**
+  - Visualize imagens (com zoom e resolução em pixels), vídeos (com servidor local HTTP Range para avançar instantaneamente), áudios, PDFs multipágina, DOCX/ODT, PSD e código-fonte.
+  - Cache híbrido de miniaturas gera versões reduzidas para capturas 4K e fotos pesadas sem consumir memória à toa.
+- 🏷️ **Tags Estilo Finder e Cores de Pastas:**
+  - Organize arquivos com 7 tags coloridas (além de tags personalizadas) e filtre tudo rapidamente pela barra lateral.
+  - Pinte pastas individualmente pelo menu de contexto para bater o olho e identificar projetos.
+- 💽 **Armazenamento e Detecção de Discos USB:**
+  - Gráfico donut interativo detalhando **Aplicativos**, **Imagens**, **Documentos**, **Vídeos**, **Áudios** e **Sistema e Outros**.
+  - Pendrives e HDs externos aparecem automaticamente abaixo do disco principal com botões rápidos **Abrir** e **Ejetar**.
+- 🧹 **Limpeza Segura do Sistema:**
+  - Limpeza sem senha para Lixeira, miniaturas, caches de apps/Flatpak e `/tmp`.
+  - Opções extras de sistema (cache do APT e logs antigos do `journalctl`) executadas com confirmação única via `pkexec`.
+- ⚡ **Transferências sem Travamentos e Integração Nativa:**
+  - Cópia e movimentação em blocos em segundo plano com progresso, velocidade e botão **Cancelar** que limpa parciais.
+  - Abas reordenáveis, barra de caminho editável/copiável (`Ctrl+L` / `Ctrl+Shift+C`), arrastar e soltar e clipboard nativo GTK3/GNOME.
 
 ---
 
@@ -127,27 +136,12 @@ chmod +x ./Cascade_0.1.1_amd64.AppImage
 ./Cascade_0.1.1_amd64.AppImage
 ```
 
-> Você pode verificar a integridade dos downloads com `sha256sum -c SHA256SUMS.txt` usando o arquivo anexado na Release.
-
----
-
-<a id="shortcuts"></a>
-## ⌨️ Atalhos de Teclado
-
-| Atalho | Ação |
-| :--- | :--- |
-| `Ctrl+1` / `2` / `3` / `4` | Alternar entre Ícones, Lista, Colunas e Galeria |
-| `Espaço` | Abrir / fechar Quick Look |
-| `Ctrl+T` / `Ctrl+W` | Nova aba / Fechar aba atual |
-| `Ctrl+L` | Editar ou copiar barra de caminho |
-| `Ctrl+Shift+C` | Copiar caminho do item ou pasta atual |
-| `Ctrl+F` | Focar na busca (pasta atual ou computador inteiro) |
-| `Ctrl+H` | Mostrar / ocultar arquivos ocultos |
-| `Ctrl+Shift+N` | Criar nova pasta |
-| `F2` / `Del` | Renomear / Mover para a Lixeira |
-| `Alt+←` / `Alt+→` | Voltar / Avançar no histórico |
-
----
+> [!TIP]
+> **Qual formato escolher?**
+> - Use **`.deb`** no Ubuntu/Debian/Mint para integração máxima com o sistema e menor tamanho (~3,5 MB).
+> - Use **`.flatpak`** no Fedora, Arch, openSUSE ou sistemas imutáveis.
+> - Use **`.AppImage`** se quiser um executável único portátil sem instalar nada.
+> - Confira a integridade dos downloads a qualquer momento com `sha256sum -c SHA256SUMS.txt`.
 
 <details>
 <summary>🛠️ <b>Compilar do Código-Fonte (para desenvolvedores)</b></summary>
@@ -169,15 +163,70 @@ npm run tauri build -- --bundles deb,appimage
 
 ---
 
-<a id="privacy"></a>
-## 🔒 Privacidade e Funcionamento Local
+<a id="shortcuts"></a>
+## ⌨️ Atalhos de Teclado
 
-- **100% Local e Offline:** zero telemetria, zero rastreamento, zero requisições externas.
-- Todas as preferências (tags, cores de pastas, fixados, janela) ficam salvas exclusivamente em `~/.config/cascade-files/`.
+| Atalho | Ação |
+| :--- | :--- |
+| `Ctrl+1` / `2` / `3` / `4` | Alternar entre Ícones, Lista, Colunas e Galeria |
+| `Espaço` | Abrir / fechar Quick Look |
+| `Ctrl+T` / `Ctrl+W` | Nova aba / Fechar aba atual |
+| `Ctrl+L` | Editar ou copiar barra de caminho |
+| `Ctrl+Shift+C` | Copiar caminho do item ou pasta atual |
+| `Ctrl+F` | Focar na busca (pasta atual ou computador inteiro) |
+| `Ctrl+H` | Mostrar / ocultar arquivos ocultos |
+| `Ctrl+Shift+N` | Criar nova pasta |
+| `F2` / `Del` | Renomear / Mover para a Lixeira |
+| `Alt+←` / `Alt+→` | Voltar / Avançar no histórico |
 
 ---
 
-<div align="center">
-  <sub>© 2026 <strong>Cascade</strong> · Licença MIT</sub><br>
-  <sub>Desenvolvido por <a href="https://andreporto.vercel.app/" target="_blank">André Porto</a></sub>
-</div>
+<a id="privacy"></a>
+## 🔒 Privacidade e Segurança
+
+- **100% Local e Offline:** zero telemetria, zero rastreamento, zero requisições externas.
+- **Permissões sob seu controle:** ações administrativas na limpeza (`apt-get clean` / `journalctl`) só executam se você marcar explicitamente e autorizar via `pkexec`.
+- **Armazenamento Local:** todas as preferências (tags, cores de pastas, fixados, janela) ficam salvas exclusivamente em `~/.config/cascade-files/`.
+
+---
+
+<a id="contributing"></a>
+## 🤝 Contribuindo
+
+Contribuições da comunidade open-source são muito bem-vindas! Se quiser reportar um bug, sugerir melhorias ou enviar PRs:
+
+1. Faça um **Fork** do repositório.
+2. Crie uma branch para sua alteração (`git checkout -b feature/minha-melhoria`).
+3. Faça o commit (`git commit -m 'feat: adiciona nova melhoria'`).
+4. Envie para o seu fork (`git push origin feature/minha-melhoria`).
+5. Abra um **Pull Request**.
+
+Para detalhes de configuração, arquitetura e testes, consulte o [Guia de Contribuição (CONTRIBUTING.md)](CONTRIBUTING.md).
+
+---
+
+<a id="support"></a>
+## ☕ Apoie o Projeto
+
+Se o **Cascade** ajuda no seu dia a dia no Linux e você quiser apoiar a evolução contínua do projeto, considere pagar um café! ☕
+
+<table>
+  <tr>
+    <td align="center" width="190">
+      <img src="docs/media/pix-qrcode.png" alt="QR Code PIX — André Porto" width="168" />
+    </td>
+    <td>
+      <img src="https://img.shields.io/badge/PIX-Apoie%20via%20PIX-32BCAD?style=flat-square&logo=pix&logoColor=white" height="24" alt="Apoie via Pix" /><br /><br />
+      <b>Chave PIX (Aleatória):</b><br />
+      <code>883e07ea-968b-44eb-ba00-4ee5cef1221d</code><br /><br />
+      <sub><b>Recebedor:</b> André Porto • Aracaju-SE, Brasil</sub><br />
+      <sub><i>Qualquer valor ajuda muito e incentiva novos recursos!</i></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 📄 Licença
+
+Distribuído sob a licença [MIT](LICENSE). Desenvolvido para a comunidade Linux por <a href="https://andreporto.vercel.app/" target="_blank">André Porto</a>.

@@ -34,7 +34,10 @@
   <a href="#preview">🎬 Vista en Vivo</a> ·
   <a href="#gallery">📸 Galería</a> ·
   <a href="#features">✨ Características</a> ·
-  <a href="#installation">📦 Instalación</a>
+  <a href="#installation">📦 Instalación</a> ·
+  <a href="#privacy">🔒 Privacidad</a> ·
+  <a href="#contributing">🤝 Contribuir</a> ·
+  <a href="#support">☕ Apoyar</a>
 </p>
 
 <a id="preview"></a>
@@ -78,7 +81,7 @@
 ## ✨ Características Principales
 
 - **4 Modos de Vista:** Iconos (`Ctrl+1`), Lista (`Ctrl+2`), Columnas Miller (`Ctrl+3`) y Galería (`Ctrl+4`).
-- **Quick Look (`Espacio`):** Vista previa integrada de imágenes, vídeo, audio, PDF, DOCX/ODT, PSD y código fuente.
+- **Quick Look (`Espacio`):** Vista previa integrada de imágenes, vídeo, audio, PDF, DOCX/ODT, PSD y código fuente, con caché inteligente de miniaturas para imágenes 4K.
 - **Etiquetas y Colores de Carpetas:** 7 etiquetas de colores estilo Finder y personalización de color por carpeta.
 - **Almacenamiento y Limpieza:** Gráfico circular por categorías, detección de unidades USB externas y limpieza segura de cachés y papelera.
 - **Transferencias en Segundo Plano:** Copia y movimiento por bloques con progreso, velocidad y botón **Cancelar** sin congelar la interfaz.
@@ -104,6 +107,42 @@ chmod +x ./Cascade_0.1.1_amd64.AppImage && ./Cascade_0.1.1_amd64.AppImage
 
 ---
 
-<div align="center">
-  <sub>© 2026 <strong>Cascade</strong> · Licencia MIT · <a href="https://andreporto.vercel.app/" target="_blank">André Porto</a></sub>
-</div>
+<a id="privacy"></a>
+## 🔒 Privacidad y Seguridad
+
+- **100% Local y Offline:** cero telemetría, cero rastreo y cero peticiones externas.
+- **Preferencias Locales:** toda la configuración se guarda únicamente en `~/.config/cascade-files/`.
+
+---
+
+<a id="contributing"></a>
+## 🤝 Contribuir
+
+¡Las contribuciones son muy bienvenidas! Consulta la [Guía de Contribución (CONTRIBUTING.md)](CONTRIBUTING.md) para ver cómo compilar y enviar un Pull Request.
+
+---
+
+<a id="support"></a>
+## ☕ Apoyar el Proyecto
+
+Si **Cascade** te ayuda en tu trabajo diario, considera invitarme a un café! ☕
+
+<table>
+  <tr>
+    <td align="center" width="190">
+      <img src="docs/media/pix-qrcode.png" alt="QR Code PIX — André Porto" width="168" />
+    </td>
+    <td>
+      <img src="https://img.shields.io/badge/PIX-Support%20via%20PIX-32BCAD?style=flat-square&logo=pix&logoColor=white" height="24" alt="Support via Pix" /><br /><br />
+      <b>Clave PIX (Aleatoria):</b><br />
+      <code>883e07ea-968b-44eb-ba00-4ee5cef1221d</code><br /><br />
+      <sub><b>Titular:</b> André Porto • Aracaju-SE, Brasil</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 📄 Licencia
+
+Distribuido bajo la licencia [MIT](LICENSE) por <a href="https://andreporto.vercel.app/" target="_blank">André Porto</a>.

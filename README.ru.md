@@ -34,7 +34,10 @@
   <a href="#preview">🎬 Демонстрация</a> ·
   <a href="#gallery">📸 Галерея</a> ·
   <a href="#features">✨ Возможности</a> ·
-  <a href="#installation">📦 Установка</a>
+  <a href="#installation">📦 Установка</a> ·
+  <a href="#privacy">🔒 Приватность</a> ·
+  <a href="#contributing">🤝 Участие</a> ·
+  <a href="#support">☕ Поддержка</a>
 </p>
 
 <a id="preview"></a>
@@ -78,7 +81,7 @@
 ## ✨ Основные возможности
 
 - **4 режима просмотра:** Значки (`Ctrl+1`), Список (`Ctrl+2`), Колонки Миллера (`Ctrl+3`) и Галерея (`Ctrl+4`).
-- **Quick Look (`Пробел`):** Мгновенный встроенный предпросмотр изображений, видео, аудио, PDF, DOCX/ODT, PSD и исходного кода.
+- **Quick Look (`Пробел`):** Мгновенный встроенный предпросмотр изображений, видео, аудио, PDF, DOCX/ODT, PSD и исходного кода с умным кэшем миниатюр.
 - **Теги и цвета папок:** 7 цветных тегов в стиле Finder и индивидуальный цвет для каждой папки.
 - **Хранилище и очистка:** Кольцевая диаграмма по 6 категориям, обнаружение USB-накопителей и очистка кэша.
 - **Фоновая передача файлов:** Копирование и перемещение большими блоками с карточкой прогресса и кнопкой **Отмена** без зависания интерфейса.
@@ -104,6 +107,42 @@ chmod +x ./Cascade_0.1.1_amd64.AppImage && ./Cascade_0.1.1_amd64.AppImage
 
 ---
 
-<div align="center">
-  <sub>© 2026 <strong>Cascade</strong> · Лицензия MIT · <a href="https://andreporto.vercel.app/" target="_blank">André Porto</a></sub>
-</div>
+<a id="privacy"></a>
+## 🔒 Приватность и безопасность
+
+- **100% локально и офлайн:** без телеметрии, аналитики и внешних сетевых запросов.
+- **Локальное хранение:** все настройки сохраняются только в `~/.config/cascade-files/`.
+
+---
+
+<a id="contributing"></a>
+## 🤝 Участие в разработке
+
+Будем рады вашим отзывам и Pull Request! Инструкции по сборке и структуре кода смотрите в [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+<a id="support"></a>
+## ☕ Поддержать проект
+
+Если **Cascade** делает вашу работу в Linux удобнее, вы можете угостить автора кофе! ☕
+
+<table>
+  <tr>
+    <td align="center" width="190">
+      <img src="docs/media/pix-qrcode.png" alt="PIX QR Code — André Porto" width="168" />
+    </td>
+    <td>
+      <img src="https://img.shields.io/badge/PIX-Support%20via%20PIX-32BCAD?style=flat-square&logo=pix&logoColor=white" height="24" alt="Support via Pix" /><br /><br />
+      <b>Ключ PIX (случайный):</b><br />
+      <code>883e07ea-968b-44eb-ba00-4ee5cef1221d</code><br /><br />
+      <sub><b>Получатель:</b> André Porto • Aracaju-SE, Brazil</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 📄 Лицензия
+
+Распространяется под лицензией [MIT](LICENSE) · Автор: <a href="https://andreporto.vercel.app/" target="_blank">André Porto</a>

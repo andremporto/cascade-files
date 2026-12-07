@@ -34,7 +34,10 @@
   <a href="#preview">🎬 动态演示</a> ·
   <a href="#gallery">📸 界面预览</a> ·
   <a href="#features">✨ 核心功能</a> ·
-  <a href="#installation">📦 安装方式</a>
+  <a href="#installation">📦 安装方式</a> ·
+  <a href="#privacy">🔒 隐私安全</a> ·
+  <a href="#contributing">🤝 参与贡献</a> ·
+  <a href="#support">☕ 支持项目</a>
 </p>
 
 <a id="preview"></a>
@@ -78,7 +81,7 @@
 ## ✨ 核心功能
 
 - **4 种视图模式：** 图标 (`Ctrl+1`)、列表 (`Ctrl+2`)、分栏 (`Ctrl+3`) 与画廊 (`Ctrl+4`)。
-- **Quick Look (`空格`)：** 原生快速预览图片、视频（支持 HTTP Range 流式播放）、音频、PDF、DOCX/ODT、PSD 与代码。
+- **Quick Look (`空格`)：** 原生快速预览图片、视频（支持 HTTP Range 流式播放）、音频、PDF、DOCX/ODT、PSD 与代码，并为大图提供轻量级缩略图缓存。
 - **标签与文件夹配色：** 7 种 Finder 风格彩色标签，支持自定义文件夹图标颜色。
 - **存储分析与系统清理：** 6 大分类环形图、外接 U 盘/移动硬盘实时检测，以及安全的系统缓存清理。
 - **后台异步传输：** 大文件复制/移动在后台分块执行，配备实时进度卡片与取消按钮，界面不卡顿。
@@ -104,6 +107,42 @@ chmod +x ./Cascade_0.1.1_amd64.AppImage && ./Cascade_0.1.1_amd64.AppImage
 
 ---
 
-<div align="center">
-  <sub>© 2026 <strong>Cascade</strong> · MIT 开源协议 · <a href="https://andreporto.vercel.app/" target="_blank">André Porto</a></sub>
-</div>
+<a id="privacy"></a>
+## 🔒 隐私与安全
+
+- **100% 本地离线：** 零遥测、零追踪、无任何外部网络请求。
+- **本地存储：** 所有个人配置仅保存在 `~/.config/cascade-files/`。
+
+---
+
+<a id="contributing"></a>
+## 🤝 参与贡献
+
+欢迎提交 Issue 或 Pull Request！详细开发环境与构建步骤请参考 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+---
+
+<a id="support"></a>
+## ☕ 支持项目
+
+如果 **Cascade** 提升了你的日常效率，欢迎通过 PIX 请我喝杯咖啡！☕
+
+<table>
+  <tr>
+    <td align="center" width="190">
+      <img src="docs/media/pix-qrcode.png" alt="PIX QR Code — André Porto" width="168" />
+    </td>
+    <td>
+      <img src="https://img.shields.io/badge/PIX-Support%20via%20PIX-32BCAD?style=flat-square&logo=pix&logoColor=white" height="24" alt="Support via Pix" /><br /><br />
+      <b>PIX 密钥 (随机)：</b><br />
+      <code>883e07ea-968b-44eb-ba00-4ee5cef1221d</code><br /><br />
+      <sub><b>收款人：</b> André Porto • Aracaju-SE, Brazil</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 📄 开源协议
+
+基于 [MIT](LICENSE) 协议开源 · 作者：<a href="https://andreporto.vercel.app/" target="_blank">André Porto</a>
