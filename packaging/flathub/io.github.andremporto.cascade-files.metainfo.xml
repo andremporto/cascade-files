@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.andremporto.Cascade</id>
+  <id>io.github.andremporto.cascade-files</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>Cascade</name>
@@ -55,7 +55,7 @@
       <image>https://raw.githubusercontent.com/andremporto/cascade-files/main/docs/media/04-dark-gallery.png</image>
     </screenshot>
   </screenshots>
-  <launchable type="desktop-id">io.github.andremporto.Cascade.desktop</launchable>
+  <launchable type="desktop-id">io.github.andremporto.cascade-files.desktop</launchable>
   <provides>
     <binary>cascade-files</binary>
   </provides>
