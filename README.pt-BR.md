@@ -39,8 +39,19 @@ A maioria dos gerenciadores de arquivos no Linux obriga você a ficar indo e vol
 - **Cópias grandes sem congelar:** Transferências pesadas para pendrives e HDs USB rodam em segundo plano em blocos, com cartão de progresso, velocidade em tempo real e botão **Cancelar**.
 - **Visão clara do disco e limpeza rápida:** Acompanhe o uso de armazenamento por categoria e libere espaço com segurança em poucos cliques.
 
+<p align="center">
+  <b>Ir para:</b>
+  <a href="#preview">🎬 Demonstração</a> ·
+  <a href="#gallery">📸 Galeria</a> ·
+  <a href="#features">✨ Recursos</a> ·
+  <a href="#installation">📦 Instalação</a> ·
+  <a href="#shortcuts">⌨️ Atalhos</a> ·
+  <a href="#privacy">🔒 Privacidade</a>
+</p>
+
 ---
 
+<a id="preview"></a>
 ## 🎬 Demonstração
 
 <p align="center">
@@ -49,6 +60,7 @@ A maioria dos gerenciadores de arquivos no Linux obriga você a ficar indo e vol
 
 ---
 
+<a id="gallery"></a>
 ## 📸 Galeria de Telas
 
 <table>
@@ -76,6 +88,7 @@ A maioria dos gerenciadores de arquivos no Linux obriga você a ficar indo e vol
 
 ---
 
+<a id="features"></a>
 ## ✨ Principais Recursos
 
 | Recurso | Descrição |
@@ -92,6 +105,7 @@ A maioria dos gerenciadores de arquivos no Linux obriga você a ficar indo e vol
 
 ---
 
+<a id="installation"></a>
 ## 📦 Instalação
 
 Baixe o pacote ideal para a sua distribuição Linux na página de [**Releases**](https://github.com/andremporto/cascade-files/releases/latest):
@@ -117,6 +131,7 @@ chmod +x ./Cascade_0.1.0_amd64.AppImage
 
 ---
 
+<a id="shortcuts"></a>
 ## ⌨️ Atalhos de Teclado
 
 | Atalho | Ação |
@@ -154,6 +169,7 @@ npm run tauri build -- --bundles deb,appimage
 
 ---
 
+<a id="privacy"></a>
 ## 🔒 Privacidade e Funcionamento Local
 
 - **100% Local e Offline:** zero telemetria, zero rastreamento, zero requisições externas.

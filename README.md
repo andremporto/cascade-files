@@ -39,8 +39,19 @@ Most Linux file managers force you to jump back and forth between folders, wait 
 - **Zero-freeze large transfers:** Copying or moving heavy folders to USB drives runs asynchronously in the background with a live progress card, speed readout, and instant **Cancel** button.
 - **See and reclaim disk space effortlessly:** Visual storage breakdown across internal and external drives plus a safe, one-click system cache cleaner.
 
+<p align="center">
+  <b>Jump to:</b>
+  <a href="#preview">🎬 Preview</a> ·
+  <a href="#gallery">📸 Gallery</a> ·
+  <a href="#features">✨ Features</a> ·
+  <a href="#installation">📦 Installation</a> ·
+  <a href="#shortcuts">⌨️ Shortcuts</a> ·
+  <a href="#privacy">🔒 Privacy</a>
+</p>
+
 ---
 
+<a id="preview"></a>
 ## 🎬 Live Preview
 
 <p align="center">
@@ -49,6 +60,7 @@ Most Linux file managers force you to jump back and forth between folders, wait 
 
 ---
 
+<a id="gallery"></a>
 ## 📸 Visual Gallery
 
 <table>
@@ -76,6 +88,7 @@ Most Linux file managers force you to jump back and forth between folders, wait 
 
 ---
 
+<a id="features"></a>
 ## ✨ Key Features
 
 | Feature | Description |
@@ -92,6 +105,7 @@ Most Linux file managers force you to jump back and forth between folders, wait 
 
 ---
 
+<a id="installation"></a>
 ## 📦 Installation
 
 Download the package for your Linux distribution from the [**Latest Release**](https://github.com/andremporto/cascade-files/releases/latest):
@@ -117,6 +131,7 @@ chmod +x ./Cascade_0.1.0_amd64.AppImage
 
 ---
 
+<a id="shortcuts"></a>
 ## ⌨️ Keyboard Shortcuts
 
 | Shortcut | Action |
@@ -154,6 +169,7 @@ npm run tauri build -- --bundles deb,appimage
 
 ---
 
+<a id="privacy"></a>
 ## 🔒 Privacy & Local-First Architecture
 
 - **100% Local & Offline:** Zero telemetry, zero analytics, zero external network requests.

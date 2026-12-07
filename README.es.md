@@ -29,6 +29,15 @@
 
 ---
 
+<p align="center">
+  <b>Ir a:</b>
+  <a href="#preview">🎬 Vista en Vivo</a> ·
+  <a href="#gallery">📸 Galería</a> ·
+  <a href="#features">✨ Características</a> ·
+  <a href="#installation">📦 Instalación</a>
+</p>
+
+<a id="preview"></a>
 ## 🎬 Vista en Vivo
 
 <p align="center">
@@ -37,6 +46,7 @@
 
 ---
 
+<a id="gallery"></a>
 ## 📸 Galería Visual
 
 <table>
@@ -64,6 +74,7 @@
 
 ---
 
+<a id="features"></a>
 ## ✨ Características Principales
 
 - **4 Modos de Vista:** Iconos (`Ctrl+1`), Lista (`Ctrl+2`), Columnas Miller (`Ctrl+3`) y Galería (`Ctrl+4`).
@@ -75,6 +86,7 @@
 
 ---
 
+<a id="installation"></a>
 ## 📦 Instalación
 
 Descarga el paquete desde la página de [**Releases**](https://github.com/andremporto/cascade-files/releases/latest):

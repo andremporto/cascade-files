@@ -29,6 +29,15 @@
 
 ---
 
+<p align="center">
+  <b>Разделы:</b>
+  <a href="#preview">🎬 Демонстрация</a> ·
+  <a href="#gallery">📸 Галерея</a> ·
+  <a href="#features">✨ Возможности</a> ·
+  <a href="#installation">📦 Установка</a>
+</p>
+
+<a id="preview"></a>
 ## 🎬 Демонстрация
 
 <p align="center">
@@ -37,6 +46,7 @@
 
 ---
 
+<a id="gallery"></a>
 ## 📸 Галерея
 
 <table>
@@ -64,6 +74,7 @@
 
 ---
 
+<a id="features"></a>
 ## ✨ Основные возможности
 
 - **4 режима просмотра:** Значки (`Ctrl+1`), Список (`Ctrl+2`), Колонки Миллера (`Ctrl+3`) и Галерея (`Ctrl+4`).
@@ -75,6 +86,7 @@
 
 ---
 
+<a id="installation"></a>
 ## 📦 Установка
 
 Скачайте нужный пакет на странице [**Releases**](https://github.com/andremporto/cascade-files/releases/latest):

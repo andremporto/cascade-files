@@ -29,6 +29,15 @@
 
 ---
 
+<p align="center">
+  <b>快速跳转：</b>
+  <a href="#preview">🎬 动态演示</a> ·
+  <a href="#gallery">📸 界面预览</a> ·
+  <a href="#features">✨ 核心功能</a> ·
+  <a href="#installation">📦 安装方式</a>
+</p>
+
+<a id="preview"></a>
 ## 🎬 动态演示
 
 <p align="center">
@@ -37,6 +46,7 @@
 
 ---
 
+<a id="gallery"></a>
 ## 📸 界面预览
 
 <table>
@@ -64,6 +74,7 @@
 
 ---
 
+<a id="features"></a>
 ## ✨ 核心功能
 
 - **4 种视图模式：** 图标 (`Ctrl+1`)、列表 (`Ctrl+2`)、分栏 (`Ctrl+3`) 与画廊 (`Ctrl+4`)。
@@ -75,6 +86,7 @@
 
 ---
 
+<a id="installation"></a>
 ## 📦 安装方式
 
 前往 [**Releases**](https://github.com/andremporto/cascade-files/releases/latest) 下载对应安装包：
