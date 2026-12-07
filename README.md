@@ -218,7 +218,7 @@ If **Cascade** makes your daily Linux workflow faster and more enjoyable and you
       <img src="https://img.shields.io/badge/PIX-Support%20via%20PIX-32BCAD?style=flat-square&logo=pix&logoColor=white" height="24" alt="Support via Pix" /><br /><br />
       <b>PIX Key (Random):</b><br />
       <code>883e07ea-968b-44eb-ba00-4ee5cef1221d</code><br /><br />
-      <sub><b>Recipient:</b> André Porto • Aracaju-SE, Brazil</sub><br />
+      <sub><b>Recipient:</b> André Menezes Porto (Banco Inter)</sub><br />
       <sub><i>Any amount is deeply appreciated and fuels upcoming features!</i></sub>
     </td>
   </tr>

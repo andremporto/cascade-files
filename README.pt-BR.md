@@ -218,7 +218,7 @@ Se o **Cascade** ajuda no seu dia a dia no Linux e você quiser apoiar a evoluç
       <img src="https://img.shields.io/badge/PIX-Apoie%20via%20PIX-32BCAD?style=flat-square&logo=pix&logoColor=white" height="24" alt="Apoie via Pix" /><br /><br />
       <b>Chave PIX (Aleatória):</b><br />
       <code>883e07ea-968b-44eb-ba00-4ee5cef1221d</code><br /><br />
-      <sub><b>Recebedor:</b> André Porto • Aracaju-SE, Brasil</sub><br />
+      <sub><b>Destinatário:</b> André Menezes Porto (Banco Inter)</sub><br />
       <sub><i>Qualquer valor ajuda muito e incentiva novos recursos!</i></sub>
     </td>
   </tr>

@@ -135,7 +135,7 @@ Si **Cascade** te ayuda en tu trabajo diario, considera invitarme a un café! �
       <img src="https://img.shields.io/badge/PIX-Support%20via%20PIX-32BCAD?style=flat-square&logo=pix&logoColor=white" height="24" alt="Support via Pix" /><br /><br />
       <b>Clave PIX (Aleatoria):</b><br />
       <code>883e07ea-968b-44eb-ba00-4ee5cef1221d</code><br /><br />
-      <sub><b>Titular:</b> André Porto • Aracaju-SE, Brasil</sub>
+      <sub><b>Destinatario:</b> André Menezes Porto (Banco Inter)</sub>
     </td>
   </tr>
 </table>
