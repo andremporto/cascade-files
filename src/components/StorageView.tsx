@@ -142,7 +142,7 @@ export function StorageView({
   onOpenDrive,
   onEjectDrive,
 }: Props) {
-  const { lang, t, storageCategoryLabel } = useI18n();
+  const { lang, t, driveLabel, storageCategoryLabel } = useI18n();
   const [hoveredMap, setHoveredMap] = useState<Record<string, string | null>>({});
   const ordered = [...drives].sort((a, b) => {
     if (a.mountPoint === "/") return -1;
@@ -176,7 +176,7 @@ export function StorageView({
                   {drv.removable ? <Usb size={18} /> : <HardDrive size={18} />}
                   <div>
                     <div className="storage-drive-name">
-                      <span>{drv.name}</span>
+                      <span>{driveLabel(drv)}</span>
                       {drv.removable && <span className="badge">{t("removableBadge")}</span>}
                       {isRoot && <span className="badge">{t("primaryBadge")}</span>}
                     </div>
@@ -213,7 +213,7 @@ export function StorageView({
                   report={
                     rep ?? {
                       mountPoint: drv.mountPoint,
-                      name: drv.name,
+                      name: driveLabel(drv),
                       device: drv.device,
                       totalBytes: drv.totalBytes,
                       usedBytes: drv.usedBytes,

@@ -96,6 +96,7 @@ export interface I18nApi {
   lang: ResolvedLanguage;
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string;
   placeLabel: (id: string, fallback: string) => string;
+  driveLabel: (drive: { mountPoint: string; name: string }) => string;
   tagLabel: (tag: TagDef) => string;
   storageCategoryLabel: (id: string, fallback: string) => string;
   cleanerCategoryCopy: (
@@ -114,6 +115,16 @@ export function createI18n(lang: ResolvedLanguage): I18nApi {
   const placeLabel = (id: string, fallback: string) => {
     const k = PLACE_KEY_BY_ID[id];
     return k ? t(k) : fallback;
+  };
+
+  const driveLabel = (drive: { mountPoint: string; name: string }) => {
+    if (
+      drive.mountPoint === "/" &&
+      (!drive.name || drive.name === "Sistema de Arquivos" || drive.name === "File System")
+    ) {
+      return t("fileSystem");
+    }
+    return drive.name;
   };
 
   const tagLabel = (tag: TagDef) => {
@@ -266,6 +277,7 @@ export function createI18n(lang: ResolvedLanguage): I18nApi {
     lang,
     t,
     placeLabel,
+    driveLabel,
     tagLabel,
     storageCategoryLabel,
     cleanerCategoryCopy,

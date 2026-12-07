@@ -1075,7 +1075,132 @@ fn extract_urls(val: &str) -> Vec<String> {
     urls
 }
 
-fn encode_asset_file(base_dir: &Path, rel: &str) -> Option<String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AssetTone {
+    LightMonochrome,
+    DarkMonochrome,
+    Chromatic,
+}
+
+fn classify_svg_tone(svg: &str) -> Option<AssetTone> {
+    let mut sum_luma = 0.0f64;
+    let mut mono_count = 0usize;
+    let bytes = svg.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'#' {
+            let prev = if i > 0 { bytes[i - 1] } else { b' ' };
+            if prev != b'(' {
+                let start = i + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_hexdigit() {
+                    end += 1;
+                }
+                let hex = &svg[start..end];
+                if hex.len() == 6 || hex.len() == 3 {
+                    if let Some((_, r, g, b)) = normalize_hex_color(&format!("#{hex}")) {
+                        if is_chromatic(r, g, b) {
+                            return Some(AssetTone::Chromatic);
+                        }
+                        sum_luma += 0.299 * r as f64 + 0.587 * g as f64 + 0.114 * b as f64;
+                        mono_count += 1;
+                    }
+                }
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    let low = svg.to_ascii_lowercase();
+    for word in low.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if word == "white" {
+            sum_luma += 255.0;
+            mono_count += 1;
+        } else if word == "black" {
+            mono_count += 1;
+        }
+    }
+    if mono_count == 0 {
+        return None;
+    }
+    let avg = sum_luma / mono_count as f64;
+    if avg >= 165.0 {
+        Some(AssetTone::LightMonochrome)
+    } else if avg <= 105.0 {
+        Some(AssetTone::DarkMonochrome)
+    } else {
+        None
+    }
+}
+
+fn classify_asset_tone(path: &Path) -> Option<AssetTone> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())?;
+    if ext == "svg" {
+        let svg = fs::read_to_string(path).ok()?;
+        return classify_svg_tone(&svg);
+    }
+    #[cfg(target_os = "linux")]
+    if ext == "png" {
+        let pb = gdk_pixbuf::Pixbuf::from_file(path).ok()?;
+        let w = pb.width();
+        let h = pb.height();
+        let stride = pb.rowstride() as usize;
+        let ch = pb.n_channels() as usize;
+        let has_alpha = pb.has_alpha();
+        if w <= 0 || h <= 0 || ch < 3 {
+            return None;
+        }
+        let pixels = unsafe { pb.pixels() };
+        let mut visible = 0usize;
+        let mut chromatic = 0usize;
+        let mut sum_luma = 0.0f64;
+        for y in 0..h as usize {
+            let row_off = y * stride;
+            for x in 0..w as usize {
+                let idx = row_off + x * ch;
+                if idx + 2 >= pixels.len() {
+                    continue;
+                }
+                let alpha = if has_alpha && idx + 3 < pixels.len() {
+                    pixels[idx + 3]
+                } else {
+                    255
+                };
+                if alpha < 40 {
+                    continue;
+                }
+                let r = pixels[idx];
+                let g = pixels[idx + 1];
+                let b = pixels[idx + 2];
+                visible += 1;
+                if is_chromatic(r, g, b) {
+                    chromatic += 1;
+                }
+                sum_luma += 0.299 * r as f64 + 0.587 * g as f64 + 0.114 * b as f64;
+            }
+        }
+        if visible == 0 {
+            return None;
+        }
+        if (chromatic as f64) / (visible as f64) >= 0.15 {
+            return Some(AssetTone::Chromatic);
+        }
+        let avg = sum_luma / (visible as f64);
+        if avg >= 165.0 {
+            return Some(AssetTone::LightMonochrome);
+        }
+        if avg <= 105.0 {
+            return Some(AssetTone::DarkMonochrome);
+        }
+    }
+    None
+}
+
+fn encode_asset_file_with_tone(base_dir: &Path, rel: &str) -> Option<(String, Option<AssetTone>)> {
     let rel_clean = rel.split('?').next().unwrap_or(rel).trim();
     if rel_clean.is_empty() || rel_clean.starts_with("data:") {
         return None;
@@ -1100,12 +1225,14 @@ fn encode_asset_file(base_dir: &Path, rel: &str) -> Option<String> {
         Some("png") => "image/png",
         _ => return None,
     };
-    Some(format!("data:{};base64,{}", mime, base64_encode(&bytes)))
+    let tone = classify_asset_tone(&path);
+    Some((format!("data:{};base64,{}", mime, base64_encode(&bytes)), tone))
 }
 
 #[derive(Default)]
 struct ParsedButtonAssets {
     normal: Option<String>,
+    normal_tone: Option<AssetTone>,
     hover: Option<String>,
     active: Option<String>,
     backdrop: Option<String>,
@@ -1114,7 +1241,11 @@ struct ParsedButtonAssets {
 fn parse_css_window_controls(
     css: &str,
     base_dir: &Path,
-) -> (Option<WindowControlsAssets>, Option<WindowControlsDotColors>) {
+) -> (
+    Option<WindowControlsAssets>,
+    Option<WindowControlsDotColors>,
+    Option<AssetTone>,
+) {
     let cleaned = strip_css_comments(css);
     let bytes = cleaned.as_bytes();
     let mut i = 0;
@@ -1203,8 +1334,8 @@ fn parse_css_window_controls(
                     let encoded = urls
                         .iter()
                         .rev()
-                        .find_map(|u| encode_asset_file(base_dir, u));
-                    if let Some(data_uri) = encoded {
+                        .find_map(|u| encode_asset_file_with_tone(base_dir, u));
+                    if let Some((data_uri, tone)) = encoded {
                         for &(kind, is_normal, is_hover, is_active, is_backdrop) in &targets {
                             let slot = match kind {
                                 0 => &mut min_assets,
@@ -1213,6 +1344,7 @@ fn parse_css_window_controls(
                             };
                             if is_normal {
                                 slot.normal = Some(data_uri.clone());
+                                slot.normal_tone = tone;
                             } else if is_hover && !is_backdrop {
                                 slot.hover = Some(data_uri.clone());
                             } else if is_active && !is_backdrop {
@@ -1305,7 +1437,28 @@ fn parse_css_window_controls(
         _ => None,
     };
 
-    (assets, dots)
+    let tones = [
+        min_assets.normal_tone,
+        max_assets.normal_tone,
+        close_assets.normal_tone,
+    ];
+    let combined_tone = if tones.iter().any(|t| matches!(t, Some(AssetTone::Chromatic))) {
+        Some(AssetTone::Chromatic)
+    } else if tones
+        .iter()
+        .any(|t| matches!(t, Some(AssetTone::LightMonochrome)))
+    {
+        Some(AssetTone::LightMonochrome)
+    } else if tones
+        .iter()
+        .any(|t| matches!(t, Some(AssetTone::DarkMonochrome)))
+    {
+        Some(AssetTone::DarkMonochrome)
+    } else {
+        None
+    };
+
+    (assets, dots, combined_tone)
 }
 
 #[cfg(target_os = "linux")]
@@ -1388,6 +1541,7 @@ fn parse_kdeglobals_color_scheme(content: &str) -> Option<&'static str> {
     let mut section = String::new();
     let mut color_scheme: Option<String> = None;
     let mut look_and_feel: Option<String> = None;
+    let mut window_bg_luma: Option<f64> = None;
     for raw in content.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
@@ -1400,12 +1554,24 @@ fn parse_kdeglobals_color_scheme(content: &str) -> Option<&'static str> {
         if let Some((k, v)) = line.split_once('=') {
             let key = k.trim();
             let val = v.trim();
-            if section == "general" && key.eq_ignore_ascii_case("ColorScheme") {
+            if section == "colors:window" && key.eq_ignore_ascii_case("BackgroundNormal") {
+                let rgb: Vec<u8> = val
+                    .split(',')
+                    .filter_map(|p| p.trim().parse::<u8>().ok())
+                    .collect();
+                if rgb.len() >= 3 {
+                    window_bg_luma =
+                        Some(0.299 * rgb[0] as f64 + 0.587 * rgb[1] as f64 + 0.114 * rgb[2] as f64);
+                }
+            } else if section == "general" && key.eq_ignore_ascii_case("ColorScheme") {
                 color_scheme = Some(val.to_string());
             } else if section == "kde" && key.eq_ignore_ascii_case("LookAndFeelPackage") {
                 look_and_feel = Some(val.to_string());
             }
         }
+    }
+    if let Some(luma) = window_bg_luma {
+        return Some(if luma < 128.0 { "dark" } else { "light" });
     }
     for candidate in [color_scheme, look_and_feel].into_iter().flatten() {
         let low = candidate.to_ascii_lowercase();
@@ -1630,14 +1796,23 @@ fn detect_window_controls_theme() -> WindowControlsTheme {
                 continue;
             }
             if let Some((css, base_dir)) = load_css_with_imports(&cand) {
-                let (assets, dots) = parse_css_window_controls(&css, &base_dir);
+                let (assets, dots, tone) = parse_css_window_controls(&css, &base_dir);
                 if let Some(assets) = assets {
-                    let sys_dark = detect_system_color_scheme() == "dark";
-                    let name_dark = theme_name
-                        .as_deref()
-                        .map(|n| n.to_ascii_lowercase().contains("dark"))
-                        .unwrap_or(false);
-                    let path_dark = cand.to_string_lossy().to_ascii_lowercase().contains("dark");
+                    let assets_for_dark = match tone {
+                        Some(AssetTone::Chromatic) => None,
+                        Some(AssetTone::LightMonochrome) => Some(true),
+                        Some(AssetTone::DarkMonochrome) => Some(false),
+                        None => {
+                            let sys_dark = detect_system_color_scheme() == "dark";
+                            let name_dark = theme_name
+                                .as_deref()
+                                .map(|n| n.to_ascii_lowercase().contains("dark"))
+                                .unwrap_or(false);
+                            let path_dark =
+                                cand.to_string_lossy().to_ascii_lowercase().contains("dark");
+                            Some(sys_dark || name_dark || path_dark)
+                        }
+                    };
                     return WindowControlsTheme {
                         style: "assets".into(),
                         side,
@@ -1645,7 +1820,7 @@ fn detect_window_controls_theme() -> WindowControlsTheme {
                         theme_name,
                         dots: None,
                         assets: Some(assets),
-                        assets_for_dark: Some(sys_dark || name_dark || path_dark),
+                        assets_for_dark,
                     };
                 }
                 if let Some(dots) = dots {
@@ -2708,7 +2883,7 @@ mod tests {
                 background-color: #fd5f51;
             }
         "#;
-        let (assets, dots) = parse_css_window_controls(css, Path::new("/tmp"));
+        let (assets, dots, _) = parse_css_window_controls(css, Path::new("/tmp"));
         assert!(assets.is_none());
         assert_eq!(
             dots,
@@ -2753,7 +2928,7 @@ mod tests {
                 background-image: url("windows-assets/close-backdrop.png");
             }
         "#;
-        let (assets, _) = parse_css_window_controls(css, &d);
+        let (assets, _, _) = parse_css_window_controls(css, &d);
         let parsed = assets.expect("expected assets");
         assert!(parsed.minimize.normal.starts_with("data:image/png;base64,"));
         assert!(parsed.maximize.normal.starts_with("data:image/png;base64,"));
@@ -2770,7 +2945,7 @@ mod tests {
             windowcontrols > button.maximize { background-color: #dcdcdc; }
             windowcontrols > button.close { background-color: #dcdcdc; }
         "#;
-        let (assets, dots) = parse_css_window_controls(css, Path::new("/tmp"));
+        let (assets, dots, _) = parse_css_window_controls(css, Path::new("/tmp"));
         assert!(assets.is_none());
         assert!(dots.is_none());
     }
@@ -2830,6 +3005,40 @@ mod tests {
         assert_eq!(parse_kdeglobals_color_scheme(kde_dark), Some("dark"));
         let kde_light = "[KDE]\nLookAndFeelPackage=org.kde.breeze.desktop\n";
         assert_eq!(parse_kdeglobals_color_scheme(kde_light), Some("light"));
+        let kde_custom_dark = "[General]\nColorScheme=CatppuccinMocha\n[Colors:Window]\nBackgroundNormal=30,30,46\n";
+        assert_eq!(parse_kdeglobals_color_scheme(kde_custom_dark), Some("dark"));
+        let kde_custom_light = "[Colors:Window]\nBackgroundNormal=239,240,241\n";
+        assert_eq!(parse_kdeglobals_color_scheme(kde_custom_light), Some("light"));
+    }
+
+    #[test]
+    fn classifies_window_control_asset_tones() {
+        let d = std::env::temp_dir().join(format!("cascade-tone-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+
+        let make_png = |name: &str, r: u8, g: u8, b: u8| {
+            let pb = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, true, 8, 8, 8).unwrap();
+            pb.fill(
+                ((r as u32) << 24) | ((g as u32) << 16) | ((b as u32) << 8) | 0xff,
+            );
+            let p = d.join(name);
+            pb.savev(&p, "png", &[]).unwrap();
+            p
+        };
+
+        let white_png = make_png("white.png", 245, 245, 245);
+        let dark_png = make_png("dark.png", 32, 32, 32);
+        let red_png = make_png("red.png", 253, 95, 81);
+        let white_svg = d.join("white.svg");
+        fs::write(&white_svg, r##"<svg><path fill="#ffffff" d="M0 0h10v10z"/></svg>"##).unwrap();
+
+        assert_eq!(classify_asset_tone(&white_png), Some(AssetTone::LightMonochrome));
+        assert_eq!(classify_asset_tone(&dark_png), Some(AssetTone::DarkMonochrome));
+        assert_eq!(classify_asset_tone(&red_png), Some(AssetTone::Chromatic));
+        assert_eq!(classify_asset_tone(&white_svg), Some(AssetTone::LightMonochrome));
+
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

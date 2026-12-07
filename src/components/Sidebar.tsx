@@ -29,7 +29,7 @@ interface Props {
 }
 
 export function Sidebar(p: Props) {
-  const { lang, t, placeLabel, tagLabel } = useI18n();
+  const { lang, t, placeLabel, driveLabel, tagLabel } = useI18n();
   const [dropId, setDropId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -184,7 +184,7 @@ export function Sidebar(p: Props) {
             >
               <HardDrive size={15} strokeWidth={1.8} />
               <div className="drive-main">
-                <span className="side-label">{d.name}</span>
+                <span className="side-label">{driveLabel(d)}</span>
                 <div className="usage">
                   <div className="usage-bar" style={{ width: `${pct}%` }} />
                 </div>

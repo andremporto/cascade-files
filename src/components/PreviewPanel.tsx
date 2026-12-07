@@ -6,6 +6,7 @@ import {
   MoreHorizontal,
   Pin,
   PinOff,
+  Play,
   RotateCcw,
   Trash2,
   X,
@@ -80,9 +81,15 @@ export function PreviewPanel({
   });
 
   const [videoFailed, setVideoFailed] = useState(false);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [audioPlaying, setAudioPlaying] = useState(false);
+  const [audioFailed, setAudioFailed] = useState(false);
 
   useEffect(() => {
     setVideoFailed(false);
+    setVideoPlaying(false);
+    setAudioPlaying(false);
+    setAudioFailed(false);
   }, [preview?.entry.path, preview?.mediaUrl]);
 
   useEffect(() => {
@@ -208,18 +215,49 @@ export function PreviewPanel({
                     />
                   )}
                   {preview.entry.category === "video" &&
-                    (videoFailed && preview.previewImagePath ? (
+                    (videoFailed ? (
                       <div className="preview-video-fallback">
-                        <img
-                          className="preview-img"
-                          src={getAssetUrl(preview.previewImagePath, ver)}
-                          alt={preview.entry.name}
-                          onClick={onQuickLook}
-                        />
+                        {preview.previewImagePath && (
+                          <img
+                            className="preview-img"
+                            src={getAssetUrl(preview.previewImagePath, ver)}
+                            alt={preview.entry.name}
+                            onClick={onQuickLook}
+                          />
+                        )}
                         <button type="button" className="btn sm" onClick={onOpen}>
                           <ExternalLink size={13} /> {t("openInPlayer")}
                         </button>
                       </div>
+                    ) : !videoPlaying ? (
+                      preview.previewImagePath ? (
+                        <div className="preview-media-poster" onClick={() => setVideoPlaying(true)}>
+                          <img
+                            className="preview-img"
+                            src={getAssetUrl(preview.previewImagePath, ver)}
+                            alt={preview.entry.name}
+                          />
+                          <button
+                            type="button"
+                            className="preview-play-overlay"
+                            title={t("playPreview")}
+                            aria-label={t("playPreview")}
+                          >
+                            <Play size={22} fill="currentColor" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="preview-audio-box">
+                          <FileIcon entry={preview.entry} size={64} cacheBust={cacheBust} />
+                          <button
+                            type="button"
+                            className="btn sm primary"
+                            onClick={() => setVideoPlaying(true)}
+                          >
+                            <Play size={13} /> {t("playPreview")}
+                          </button>
+                        </div>
+                      )
                     ) : (
                       <video
                         key={preview.entry.path + ver}
@@ -231,7 +269,7 @@ export function PreviewPanel({
                             : undefined
                         }
                         controls
-                        preload="metadata"
+                        autoPlay
                         playsInline
                         onError={() => setVideoFailed(true)}
                       />
@@ -239,13 +277,29 @@ export function PreviewPanel({
                   {preview.entry.category === "audio" && (
                     <div className="preview-audio-box">
                       <FileIcon entry={preview.entry} size={64} cacheBust={cacheBust} />
-                      <audio
-                        key={preview.entry.path + ver}
-                        className="preview-audio"
-                        src={preview.mediaUrl ?? getAssetUrl(preview.entry.path, ver)}
-                        controls
-                        preload="metadata"
-                      />
+                      {audioFailed ? (
+                        <button type="button" className="btn sm" onClick={onOpen}>
+                          <ExternalLink size={13} /> {t("openInPlayer")}
+                        </button>
+                      ) : !audioPlaying ? (
+                        <button
+                          type="button"
+                          className="btn sm primary"
+                          onClick={() => setAudioPlaying(true)}
+                        >
+                          <Play size={13} /> {t("playPreview")}
+                        </button>
+                      ) : (
+                        <audio
+                          key={preview.entry.path + ver}
+                          className="preview-audio"
+                          src={preview.mediaUrl ?? getAssetUrl(preview.entry.path, ver)}
+                          controls
+                          autoPlay
+                          preload="auto"
+                          onError={() => setAudioFailed(true)}
+                        />
+                      )}
                     </div>
                   )}
                   {preview.pdfPreviewPath && (

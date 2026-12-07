@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Folder } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Folder, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getAssetUrl } from "../api/tauri";
 import { useI18n } from "../i18n";
@@ -35,6 +35,8 @@ export function GalleryView(p: Props) {
   const { t } = useI18n();
   const stripRef = useRef<HTMLDivElement>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [mediaPlaying, setMediaPlaying] = useState(false);
+  const [mediaFailed, setMediaFailed] = useState(false);
   const isVirtualCol = p.column.path.startsWith("cascade://");
 
   useEffect(() => {
@@ -57,6 +59,8 @@ export function GalleryView(p: Props) {
     p.preview && selected && p.preview.entry.path === selected.path ? p.preview : null;
 
   useEffect(() => {
+    setMediaPlaying(false);
+    setMediaFailed(false);
     if (!selected || !stripRef.current) return;
     const el = stripRef.current.querySelector(".gallery-tile.selected");
     if (el instanceof HTMLElement) {
@@ -125,26 +129,90 @@ export function GalleryView(p: Props) {
             onClick={p.onQuickLook}
           />
         ) : selected.category === "video" ? (
-          <video
-            key={selected.path + ver}
-            src={activePreview?.mediaUrl ?? getAssetUrl(selected.path, ver)}
-            poster={
-              activePreview?.previewImagePath
-                ? getAssetUrl(activePreview.previewImagePath, ver)
-                : undefined
-            }
-            controls
-            playsInline
-            className="gallery-media"
-          />
+          mediaFailed ? (
+            <div className="gallery-fallback">
+              {activePreview?.previewImagePath && (
+                <img
+                  src={getAssetUrl(activePreview.previewImagePath, ver)}
+                  alt={selected.name}
+                  className="gallery-media"
+                  onClick={p.onQuickLook}
+                />
+              )}
+              <button type="button" className="btn sm" onClick={() => p.onOpen(selected)}>
+                <ExternalLink size={13} /> {t("openInPlayer")}
+              </button>
+            </div>
+          ) : !mediaPlaying ? (
+            activePreview?.previewImagePath ? (
+              <div className="gallery-video-poster" onClick={() => setMediaPlaying(true)}>
+                <img
+                  src={getAssetUrl(activePreview.previewImagePath, ver)}
+                  alt={selected.name}
+                  className="gallery-media"
+                />
+                <button
+                  type="button"
+                  className="preview-play-overlay"
+                  title={t("playPreview")}
+                  aria-label={t("playPreview")}
+                >
+                  <Play size={26} fill="currentColor" />
+                </button>
+              </div>
+            ) : (
+              <div className="gallery-fallback">
+                <FileIcon entry={selected} size={96} cacheBust={p.cacheBust} />
+                <button
+                  type="button"
+                  className="btn sm primary"
+                  onClick={() => setMediaPlaying(true)}
+                >
+                  <Play size={13} /> {t("playPreview")}
+                </button>
+              </div>
+            )
+          ) : (
+            <video
+              key={selected.path + ver}
+              src={activePreview?.mediaUrl ?? getAssetUrl(selected.path, ver)}
+              poster={
+                activePreview?.previewImagePath
+                  ? getAssetUrl(activePreview.previewImagePath, ver)
+                  : undefined
+              }
+              controls
+              autoPlay
+              playsInline
+              className="gallery-media"
+              onError={() => setMediaFailed(true)}
+            />
+          )
         ) : selected.category === "audio" ? (
           <div className="gallery-fallback">
             <FileIcon entry={selected} size={96} cacheBust={p.cacheBust} />
-            <audio
-              key={selected.path + ver}
-              src={activePreview?.mediaUrl ?? getAssetUrl(selected.path, ver)}
-              controls
-            />
+            {mediaFailed ? (
+              <button type="button" className="btn sm" onClick={() => p.onOpen(selected)}>
+                <ExternalLink size={13} /> {t("openInPlayer")}
+              </button>
+            ) : !mediaPlaying ? (
+              <button
+                type="button"
+                className="btn sm primary"
+                onClick={() => setMediaPlaying(true)}
+              >
+                <Play size={13} /> {t("playPreview")}
+              </button>
+            ) : (
+              <audio
+                key={selected.path + ver}
+                src={activePreview?.mediaUrl ?? getAssetUrl(selected.path, ver)}
+                controls
+                autoPlay
+                preload="auto"
+                onError={() => setMediaFailed(true)}
+              />
+            )}
           </div>
         ) : activePreview?.pdfPreviewPath ? (
           <img

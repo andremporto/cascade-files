@@ -60,6 +60,11 @@
     <binary>cascade-files</binary>
   </provides>
   <releases>
+    <release version="0.2.1" date="2026-12-07">
+      <description>
+        <p>Translate the root File System drive label across all 5 languages, harden KDE Plasma window-control contrast detection, and fix AppImage audio/video freeze on Arch/CachyOS.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-07">
       <description>
         <p>Automatic system theme and language detection (EN, PT-BR, ES, ZH-CN, RU), KDE Plasma window control contrast fix, and GitHub Releases update notifications.</p>

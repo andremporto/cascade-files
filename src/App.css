@@ -1130,3 +1130,37 @@ html[data-maximized="true"] .app {
 .update-pill-dismiss:hover {
   color: var(--text);
 }
+
+/* on-demand media preview poster */
+.preview-media-poster,
+.gallery-video-poster {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.preview-media-poster {
+  width: 100%;
+}
+.preview-play-overlay {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  padding-left: 2px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+  cursor: pointer;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+.preview-media-poster:hover .preview-play-overlay,
+.gallery-video-poster:hover .preview-play-overlay {
+  transform: scale(1.08);
+  background: rgba(15, 23, 42, 0.88);
+}
