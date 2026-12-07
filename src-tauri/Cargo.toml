@@ -1,0 +1,42 @@
+[package]
+name = "cascade-files"
+version = "0.1.0"
+description = "Gerenciador de arquivos em colunas estilo Finder"
+authors = ["André Porto"]
+license = "MIT"
+repository = "https://github.com/andremporto/cascade-files"
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "cascade_files_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+url = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+gdk = "0.19"
+gdk-pixbuf = "0.22"
+
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 4
+lto = "thin"
+opt-level = 3
+panic = "abort"
+strip = true

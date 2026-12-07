@@ -1,0 +1,77 @@
+<svg width="1024" height="1024" viewBox="64 64 896 896" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="squircleClip">
+      <path d="M286 100H738C852 100 924 172 924 286V738C924 852 852 924 738 924H286C172 924 100 852 100 738V286C100 172 172 100 286 100Z"/>
+    </clipPath>
+
+    <linearGradient id="alabaster_bg" x1="160" y1="100" x2="880" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F3F1EC"/>
+      <stop offset="0.42" stop-color="#E9E7E2"/>
+      <stop offset="0.74" stop-color="#CECCC7"/>
+      <stop offset="1" stop-color="#B2B0AC"/>
+    </linearGradient>
+
+    <linearGradient id="squircle_spec" x1="140" y1="102" x2="680" y2="660" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="white" stop-opacity="0.55"/>
+      <stop offset="0.55" stop-color="white" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+
+    <filter id="squircle_inner" x="100" y="100" width="824" height="824" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="bg"/>
+      <feBlend mode="normal" in="SourceGraphic" in2="bg" result="shape"/>
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset dx="-2" dy="-3"/>
+      <feGaussianBlur stdDeviation="3"/>
+      <feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.25 0 0 0 0 0.24 0 0 0 0 0.22 0 0 0 0.14 0"/>
+      <feBlend mode="normal" in2="shape" result="inner_bot"/>
+    </filter>
+
+    <linearGradient id="groove_fill" x1="500" y1="322" x2="500" y2="680" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1B1A18"/>
+      <stop offset="0.5" stop-color="#242320"/>
+      <stop offset="1" stop-color="#302F2C"/>
+    </linearGradient>
+    <filter id="deboss_bold" x="180" y="260" width="660" height="500" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <!-- Brilho especular inferior externo +15% (sem aumentar blur) -->
+      <feGaussianBlur in="SourceAlpha" stdDeviation="1.8" result="b_catch"/>
+      <feOffset in="b_catch" dx="1.8" dy="3.5" result="o_catch"/>
+      <feColorMatrix in="o_catch" type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.90 0" result="catchlight"/>
+
+      <!-- Aresta superior cortada +15% -->
+      <feGaussianBlur in="SourceAlpha" stdDeviation="1.3" result="b_top"/>
+      <feOffset in="b_top" dx="-1" dy="-1.5" result="o_top"/>
+      <feColorMatrix in="o_top" type="matrix" values="0 0 0 0 0.45 0 0 0 0 0.44 0 0 0 0 0.42 0 0 0 0.39 0" result="top_rim"/>
+
+      <feMerge result="outer_bevel">
+        <feMergeNode in="catchlight"/>
+        <feMergeNode in="top_rim"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+
+      <!-- Sombra interna superior +15% (sem aumentar blur) -->
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset in="hardAlpha" dx="2.0" dy="5.5"/>
+      <feGaussianBlur stdDeviation="3.2"/>
+      <feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.90 0" result="inner_shadow"/>
+
+      <feBlend mode="normal" in="inner_shadow" in2="outer_bevel"/>
+    </filter>
+  </defs>
+
+  <!-- Base Squircle Alabastro -->
+  <g filter="url(#squircle_inner)">
+    <path d="M286 100H738C852 100 924 172 924 286V738C924 852 852 924 738 924H286C172 924 100 852 100 738V286C100 172 172 100 286 100Z" fill="url(#alabaster_bg)"/>
+  </g>
+  <path d="M102 680V286C102 173.1 173.1 102 286 102H738C828 102 886 146 910 222" stroke="url(#squircle_spec)" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Símbolo em baixo-relevo (debossed) -->
+  <g clip-path="url(#squircleClip)">
+    <g filter="url(#deboss_bold)">
+      <path d="M262 612V358C262 337.0 279.0 320 300 320H390C406 320 417 326 428 339L442 355C452 367 463 372 478 372H652C673.0 372 690 389.0 690 410V428H366C334 428 310 446 298 478L262 578V612Z" fill="url(#groove_fill)"/>
+      <path d="M294 682C276 682 266 668 272 650L326 498C334 476 352 464 374 464H726C746 464 756 480 749 500L692 656C685 672 670 682 650 682H294Z" fill="url(#groove_fill)"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cascade
+GenericName=Gerenciador de Arquivos
+Comment=Gerenciador de arquivos em colunas estilo Finder
+Exec=cascade-files %U
+Icon=com.cascade.files
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+StartupWMClass=cascade-files

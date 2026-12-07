@@ -1,0 +1,95 @@
+<div align="center">
+
+# 🗂️ Cascade
+### Gestor de Archivos en Columnas Estilo Finder para Linux
+
+<p align="center">
+  <img src="docs/media/social-preview.png" alt="Cascade — Gestor de Archivos para Linux" width="100%" />
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.pt-BR.md">Português (BR)</a> · <b>Español</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ru.md">Русский</a>
+</p>
+
+<p align="center">
+  <b>Gestor de archivos de escritorio rápido, limpio y cómodo de usar para Linux, construido con Tauri v2, Rust y React.</b><br>
+  Pensado para ofrecer lectura clara, navegación profunda sin perder el contexto, vista previa instantánea y transferencias sin bloqueos en Ubuntu / GNOME / Wayland.
+</p>
+
+<p align="center">
+  <a href="https://github.com/andremporto/cascade-files/releases/latest"><img src="https://img.shields.io/badge/Release-v0.1.0-1F1E1C?style=flat-square" height="22" alt="Release" /></a>
+  <img src="https://img.shields.io/badge/Plataforma-Linux%20%7C%20GNOME%20%7C%20Wayland-4C7BD9?style=flat-square&logo=linux&logoColor=white" height="22" alt="Plataforma" />
+  <img src="https://img.shields.io/badge/Stack-Tauri%20v2%20%2B%20Rust%20%2B%20React-E05A4F?style=flat-square&logo=rust&logoColor=white" height="22" alt="Stack" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Licencia-MIT-2FA86E?style=flat-square" height="22" alt="Licencia" /></a>
+</p>
+
+</div>
+
+---
+
+## 🎬 Vista en Vivo
+
+<p align="center">
+  <img src="docs/media/demo.gif" alt="Demostración de Cascade" width="100%" />
+</p>
+
+---
+
+## 📸 Galería Visual
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/media/01-miller-columns.png" alt="Columnas Miller" width="100%" />
+      <br /><sub><b>Columnas Miller, Etiquetas y Vista Previa</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/media/02-storage-overview.png" alt="Almacenamiento" width="100%" />
+      <br /><sub><b>Almacenamiento</b> — Gráfico Circular y Discos Externos</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/media/03-system-cleaner.png" alt="Limpieza del Sistema" width="100%" />
+      <br /><sub><b>Limpieza</b> — Espacio de Usuario y Opciones Admin</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/media/04-dark-gallery.png" alt="Modo Oscuro y Galería" width="100%" />
+      <br /><sub><b>Modo Galería y Tema Oscuro</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## ✨ Características Principales
+
+- **4 Modos de Vista:** Iconos (`Ctrl+1`), Lista (`Ctrl+2`), Columnas Miller (`Ctrl+3`) y Galería (`Ctrl+4`).
+- **Quick Look (`Espacio`):** Vista previa integrada de imágenes, vídeo, audio, PDF, DOCX/ODT, PSD y código fuente.
+- **Etiquetas y Colores de Carpetas:** 7 etiquetas de colores estilo Finder y personalización de color por carpeta.
+- **Almacenamiento y Limpieza:** Gráfico circular por categorías, detección de unidades USB externas y limpieza segura de cachés y papelera.
+- **Transferencias en Segundo Plano:** Copia y movimiento por bloques con progreso, velocidad y botón **Cancelar** sin congelar la interfaz.
+- **Barra de Ruta Editable y Copiable:** Haz clic en el espacio vacío (`Ctrl+L`) o copia la ruta en un clic (`Ctrl+Shift+C`).
+
+---
+
+## 📦 Instalación
+
+Descarga el paquete desde la página de [**Releases**](https://github.com/andremporto/cascade-files/releases/latest):
+
+```bash
+# Debian / Ubuntu / Mint (.deb)
+sudo apt install ./Cascade_0.1.0_amd64.deb
+
+# Flatpak Universal (.flatpak)
+flatpak install --user ./Cascade_0.1.0_x86_64.flatpak && flatpak run com.cascade.files
+
+# AppImage Portátil (.AppImage)
+chmod +x ./Cascade_0.1.0_amd64.AppImage && ./Cascade_0.1.0_amd64.AppImage
+```
+
+---
+
+<div align="center">
+  <sub>© 2026 <strong>Cascade</strong> · Licencia MIT · <a href="https://andreporto.vercel.app/" target="_blank">André Porto</a></sub>
+</div>

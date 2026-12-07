@@ -1,0 +1,2032 @@
+use crate::models::{DocBlock, FileEntry, FilePreview, SpaceInfo, TransferProgress};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Instant, UNIX_EPOCH};
+use tauri::Emitter;
+
+static TRANSFER_CANCELS: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
+static NEXT_TRANSFER_ID: AtomicU64 = AtomicU64::new(1);
+
+fn transfer_registry() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
+    TRANSFER_CANCELS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[tauri::command]
+pub fn cancel_transfer(id: String) {
+    if let Ok(guard) = transfer_registry().lock() {
+        if let Some(flag) = guard.get(&id) {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+pub const RECENT_PATH: &str = "cascade://recent";
+pub const TRASH_PATH: &str = "cascade://trash";
+
+pub fn home_dir() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
+}
+
+fn trash_files_dir() -> PathBuf {
+    trash_base().join("files")
+}
+
+fn trash_base() -> PathBuf {
+    std::env::var("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home_dir().join(".local/share"))
+        .join("Trash")
+}
+
+fn trash_info_dir() -> PathBuf {
+    trash_base().join("info")
+}
+
+fn ext_of(path: &Path) -> Option<String> {
+    path.extension().map(|e| e.to_string_lossy().to_lowercase())
+}
+
+pub fn classify_file(path: &Path, is_dir: bool) -> (String, String) {
+    if is_dir {
+        return ("Pasta".into(), "folder".into());
+    }
+    let lower_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if [
+        ".tar.gz",
+        ".tar.xz",
+        ".tar.bz2",
+        ".tar.zst",
+        ".tar.lz",
+        ".tar.lzma",
+        ".tgz",
+    ]
+    .iter()
+    .any(|s| lower_name.ends_with(s))
+    {
+        return ("Arquivo compactado TAR".into(), "archive".into());
+    }
+    let ext = ext_of(path).unwrap_or_default();
+    let (kind, cat): (String, &str) = match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "avif" | "ico" => {
+            (format!("Imagem {}", ext.to_uppercase()), "image")
+        }
+        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" => {
+            (format!("Vídeo {}", ext.to_uppercase()), "video")
+        }
+        "mp3" | "flac" | "ogg" | "wav" | "m4a" | "opus" | "aac" => {
+            (format!("Áudio {}", ext.to_uppercase()), "audio")
+        }
+        "zip" | "tar" | "gz" | "xz" | "7z" | "rar" | "bz2" | "zst" => {
+            (format!("Arquivo compactado {}", ext.to_uppercase()), "archive")
+        }
+        "deb" => ("Pacote Debian".into(), "package"),
+        "rpm" => ("Pacote RPM".into(), "package"),
+        "flatpak" | "flatpakref" | "flatpakrepo" => ("Pacote Flatpak".into(), "package"),
+        "snap" => ("Pacote Snap".into(), "package"),
+        "appimage" => ("Aplicativo AppImage".into(), "executable"),
+        "exe" | "msi" => ("Executável Windows".into(), "executable"),
+        "bin" | "run" => ("Executável".into(), "executable"),
+        "iso" | "img" => ("Imagem de disco".into(), "archive"),
+        "psd" | "psb" => ("Documento Photoshop".into(), "psd"),
+        "pdf" => ("Documento PDF".into(), "pdf"),
+        "docx" => ("Documento Word".into(), "docx"),
+        "odt" => ("Documento ODT".into(), "docx"),
+        "xlsx" | "xls" | "ods" => ("Planilha".into(), "spreadsheet"),
+        "pptx" | "ppt" | "odp" => ("Apresentação".into(), "presentation"),
+        "rs" => ("Código Rust".into(), "text"),
+        "ts" | "tsx" => ("Código TypeScript".into(), "text"),
+        "js" | "jsx" | "mjs" => ("Código JavaScript".into(), "text"),
+        "py" => ("Código Python".into(), "text"),
+        "html" | "css" | "json" | "toml" | "yaml" | "yml" | "xml" | "sh" | "c" | "h" | "cpp"
+        | "go" | "java" | "sql" | "ini" | "conf" | "desktop" => {
+            (format!("Código {}", ext.to_uppercase()), "text")
+        }
+        "md" | "txt" | "log" | "csv" | "tsv" => (format!("Texto {}", ext.to_uppercase()), "text"),
+        "" => ("Arquivo".into(), "other"),
+        _ => (format!("Arquivo {}", ext.to_uppercase()), "other"),
+    };
+    (kind, cat.into())
+}
+
+fn mime_guess(path: &Path, category: &str) -> String {
+    let ext = ext_of(path).unwrap_or_default();
+    match (category, ext.as_str()) {
+        ("folder", _) => "inode/directory".into(),
+        ("image", "svg") => "image/svg+xml".into(),
+        ("image", "jpg") => "image/jpeg".into(),
+        ("image", e) => format!("image/{e}"),
+        ("video", e) => format!("video/{e}"),
+        ("audio", e) => format!("audio/{e}"),
+        ("psd", _) => "image/vnd.adobe.photoshop".into(),
+        ("pdf", _) => "application/pdf".into(),
+        ("docx", "odt") => "application/vnd.oasis.opendocument.text".into(),
+        ("docx", _) => "application/vnd.openxmlformats-officedocument.wordprocessingml.document".into(),
+        ("text", _) => "text/plain".into(),
+        _ => "application/octet-stream".into(),
+    }
+}
+
+pub fn entry_from_path(path: &Path) -> Result<FileEntry, String> {
+    let sym = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    let is_symlink = sym.file_type().is_symlink();
+    let meta = fs::metadata(path).unwrap_or(sym);
+    let is_dir = meta.is_dir();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string_lossy().to_string());
+    let (kind, category) = classify_file(path, is_dir);
+    Ok(FileEntry {
+        is_hidden: name.starts_with('.'),
+        name,
+        path: path.to_string_lossy().to_string(),
+        is_dir,
+        is_symlink,
+        size: if is_dir { 0 } else { meta.len() },
+        modified: meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64),
+        extension: ext_of(path),
+        kind,
+        category,
+    })
+}
+
+pub(crate) fn sort_entries(entries: &mut [FileEntry]) {
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+}
+
+fn read_dir_entries(dir: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String> {
+    let rd = fs::read_dir(dir).map_err(|e| format!("Não foi possível abrir a pasta: {e}"))?;
+    let mut out = Vec::new();
+    for item in rd.flatten() {
+        if let Ok(e) = entry_from_path(&item.path()) {
+            if show_hidden || !e.is_hidden {
+                out.push(e);
+            }
+        }
+    }
+    sort_entries(&mut out);
+    Ok(out)
+}
+
+pub fn parse_xbel_recent(content: &str) -> Vec<(String, Option<i64>)> {
+    let mut out = Vec::new();
+    for chunk in content.split("<bookmark ").skip(1) {
+        let head = chunk.split('>').next().unwrap_or("");
+        let attr = |name: &str| -> Option<String> {
+            let key = format!("{name}=\"");
+            let start = head.find(&key)? + key.len();
+            let end = head[start..].find('"')? + start;
+            Some(head[start..end].to_string())
+        };
+        let Some(href) = attr("href") else { continue };
+        let Ok(url) = url::Url::parse(&href) else { continue };
+        let Ok(path) = url.to_file_path() else { continue };
+        let ts = attr("modified").and_then(|m| parse_iso_secs(&m));
+        out.push((path.to_string_lossy().to_string(), ts));
+    }
+    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out
+}
+
+fn parse_iso_secs(s: &str) -> Option<i64> {
+    // Formato: 2026-12-01T10:52:00Z (aproximação suficiente para ordenar)
+    let (date, time) = s.split_once('T')?;
+    let d: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
+    let t: Vec<f64> = time
+        .trim_end_matches('Z')
+        .split(':')
+        .filter_map(|x| x.parse().ok())
+        .collect();
+    if d.len() != 3 || t.len() != 3 {
+        return None;
+    }
+    let days = (d[0] - 1970) * 365 + (d[0] - 1969) / 4 + (d[1] - 1) * 31 + d[2];
+    Some(days * 86400 + (t[0] as i64) * 3600 + (t[1] as i64) * 60 + t[2] as i64)
+}
+
+fn list_recent() -> Result<Vec<FileEntry>, String> {
+    let xbel = home_dir().join(".local/share/recently-used.xbel");
+    let content = fs::read_to_string(xbel).unwrap_or_default();
+    let mut out = Vec::new();
+    for (p, _) in parse_xbel_recent(&content) {
+        if let Ok(e) = entry_from_path(Path::new(&p)) {
+            out.push(e);
+            if out.len() >= 100 {
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn list_directory(path: String, show_hidden: bool) -> Result<Vec<FileEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || list_directory_sync(path, show_hidden))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn list_directory_sync(path: String, show_hidden: bool) -> Result<Vec<FileEntry>, String> {
+    match path.as_str() {
+        RECENT_PATH => list_recent(),
+        TRASH_PATH => {
+            let dir = trash_files_dir();
+            if dir.exists() {
+                read_dir_entries(&dir, true)
+            } else {
+                Ok(vec![])
+            }
+        }
+        _ => read_dir_entries(Path::new(&path), show_hidden),
+    }
+}
+
+#[tauri::command]
+pub async fn get_file_preview(path: String) -> Result<FilePreview, String> {
+    tauri::async_runtime::spawn_blocking(move || preview_sync(path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn preview_sync(path: String) -> Result<FilePreview, String> {
+    let p = Path::new(&path);
+    let entry = entry_from_path(p)?;
+    let mime = mime_guess(p, &entry.category);
+    let mut prev = FilePreview {
+        mime_guess: mime,
+        image_width: None,
+        image_height: None,
+        text_content: None,
+        text_truncated: false,
+        child_count: None,
+        pdf_page_count: None,
+        pdf_preview_path: None,
+        doc_blocks: None,
+        doc_truncated: false,
+        preview_image_path: None,
+        media_url: None,
+        entry: entry.clone(),
+    };
+    if entry.is_dir {
+        prev.child_count = fs::read_dir(p).ok().map(|r| r.count());
+        return Ok(prev);
+    }
+    if entry.category == "image" {
+        if let Some((w, h)) = read_image_dimensions(p) {
+            prev.image_width = Some(w);
+            prev.image_height = Some(h);
+        }
+        return Ok(prev);
+    }
+    if entry.category == "psd" {
+        if let Ok((img_path, w, h)) = crate::psd_preview::render_psd_preview_cached(p, 1600) {
+            prev.preview_image_path = Some(img_path);
+            prev.image_width = Some(w);
+            prev.image_height = Some(h);
+        }
+        return Ok(prev);
+    }
+    if entry.category == "video" {
+        prev.preview_image_path = render_video_poster_cached(p).ok();
+        prev.media_url = crate::media_server::register_media(p);
+        return Ok(prev);
+    }
+    if entry.category == "audio" {
+        prev.media_url = crate::media_server::register_media(p);
+        return Ok(prev);
+    }
+    if entry.category == "pdf" {
+        prev.pdf_page_count = read_pdf_page_count(p);
+        prev.pdf_preview_path = render_pdf_page_cached(p, 1, 900).ok();
+        return Ok(prev);
+    }
+    if entry.category == "docx" {
+        let is_odt = entry.extension.as_deref() == Some("odt");
+        let inner = if is_odt { "content.xml" } else { "word/document.xml" };
+        if let Ok(bytes) = read_zip_entry(p, inner, 4 * 1024 * 1024) {
+            let xml = String::from_utf8_lossy(&bytes);
+            let (blocks, truncated) = if is_odt {
+                parse_odt_xml(&xml, 250)
+            } else {
+                parse_docx_xml(&xml, 250)
+            };
+            if !blocks.is_empty() {
+                prev.doc_blocks = Some(blocks);
+                prev.doc_truncated = truncated;
+            }
+        }
+        return Ok(prev);
+    }
+    let try_text = entry.category == "text" || (entry.category == "other" && entry.size < 256 * 1024);
+    if try_text && entry.size > 0 {
+        let mut buf = Vec::new();
+        if let Ok(f) = fs::File::open(p) {
+            let _ = f.take(128 * 1024 + 1).read_to_end(&mut buf);
+        }
+        let head = &buf[..buf.len().min(4096)];
+        if !head.contains(&0) {
+            prev.text_truncated = buf.len() > 128 * 1024;
+            buf.truncate(128 * 1024);
+            prev.text_content = Some(String::from_utf8_lossy(&buf).to_string());
+        }
+    }
+    Ok(prev)
+}
+
+pub fn read_image_dimensions(path: &Path) -> Option<(u32, u32)> {
+    let mut f = fs::File::open(path).ok()?;
+    let mut head = vec![0u8; 64 * 1024];
+    let n = f.read(&mut head).ok()?;
+    let b = &head[..n];
+    let be32 = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    if b.len() >= 24 && b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return Some((be32(16), be32(20)));
+    }
+    if b.len() >= 10 && (b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a")) {
+        return Some((
+            u16::from_le_bytes([b[6], b[7]]) as u32,
+            u16::from_le_bytes([b[8], b[9]]) as u32,
+        ));
+    }
+    if b.len() >= 26 && b.starts_with(b"BM") {
+        let w = i32::from_le_bytes([b[18], b[19], b[20], b[21]]);
+        let h = i32::from_le_bytes([b[22], b[23], b[24], b[25]]);
+        return Some((w.unsigned_abs(), h.unsigned_abs()));
+    }
+    if b.len() >= 30 && b.starts_with(b"RIFF") && &b[8..12] == b"WEBP" {
+        match &b[12..16] {
+            b"VP8X" => {
+                let w = 1 + (b[24] as u32 | (b[25] as u32) << 8 | (b[26] as u32) << 16);
+                let h = 1 + (b[27] as u32 | (b[28] as u32) << 8 | (b[29] as u32) << 16);
+                return Some((w, h));
+            }
+            b"VP8L" => {
+                let v = u32::from_le_bytes([b[21], b[22], b[23], b[24]]);
+                return Some(((v & 0x3FFF) + 1, ((v >> 14) & 0x3FFF) + 1));
+            }
+            b"VP8 " => {
+                let w = u16::from_le_bytes([b[26], b[27]]) as u32 & 0x3FFF;
+                let h = u16::from_le_bytes([b[28], b[29]]) as u32 & 0x3FFF;
+                return Some((w, h));
+            }
+            _ => return None,
+        }
+    }
+    if b.len() > 4 && b[0] == 0xFF && b[1] == 0xD8 {
+        let mut i = 2;
+        while i + 9 < b.len() {
+            if b[i] != 0xFF {
+                i += 1;
+                continue;
+            }
+            let marker = b[i + 1];
+            if marker == 0xFF {
+                i += 1;
+                continue;
+            }
+            if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) {
+                let h = u16::from_be_bytes([b[i + 5], b[i + 6]]) as u32;
+                let w = u16::from_be_bytes([b[i + 7], b[i + 8]]) as u32;
+                return Some((w, h));
+            }
+            if marker == 0xD8 || (0xD0..=0xD7).contains(&marker) || marker == 0x01 {
+                i += 2;
+                continue;
+            }
+            let len = u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+            i += 2 + len;
+        }
+    }
+    None
+}
+
+fn validate_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() || name == "." || name == ".." || name.contains('/') {
+        return Err("Nome inválido.".into());
+    }
+    Ok(())
+}
+
+pub fn unique_dest_path(dest_dir: &Path, file_name: &str) -> PathBuf {
+    let candidate = dest_dir.join(file_name);
+    if fs::symlink_metadata(&candidate).is_err() {
+        return candidate;
+    }
+    let p = Path::new(file_name);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut n = 1;
+    loop {
+        let label = if n == 1 { "cópia".to_string() } else { format!("cópia {n}") };
+        let c = dest_dir.join(format!("{stem} ({label}){ext}"));
+        if fs::symlink_metadata(&c).is_err() {
+            return c;
+        }
+        n += 1;
+    }
+}
+
+struct TransferTracker<'a> {
+    app: Option<&'a tauri::AppHandle>,
+    id: String,
+    kind: &'static str,
+    bytes_done: u64,
+    bytes_total: u64,
+    files_done: u64,
+    files_total: u64,
+    current_file: String,
+    started: Instant,
+    last_emit: Instant,
+}
+
+impl<'a> TransferTracker<'a> {
+    fn new(
+        app: Option<&'a tauri::AppHandle>,
+        id: String,
+        kind: &'static str,
+        bytes_total: u64,
+        files_total: u64,
+    ) -> Self {
+        let now = Instant::now();
+        Self {
+            app,
+            id,
+            kind,
+            bytes_done: 0,
+            bytes_total,
+            files_done: 0,
+            files_total,
+            current_file: String::new(),
+            started: now,
+            last_emit: now.checked_sub(std::time::Duration::from_millis(200)).unwrap_or(now),
+        }
+    }
+
+    fn emit(&mut self, force: bool, done: bool, cancelled: bool) {
+        let Some(app) = self.app else {
+            return;
+        };
+        if !force && self.last_emit.elapsed().as_millis() < 120 {
+            return;
+        }
+        self.last_emit = Instant::now();
+        let elapsed = self.started.elapsed().as_secs_f64();
+        let bps = if elapsed > 0.05 {
+            (self.bytes_done as f64 / elapsed) as u64
+        } else {
+            0
+        };
+        let _ = app.emit(
+            "transfer-progress",
+            TransferProgress {
+                id: self.id.clone(),
+                kind: self.kind.to_string(),
+                current_file: self.current_file.clone(),
+                bytes_done: self.bytes_done,
+                bytes_total: self.bytes_total,
+                files_done: self.files_done,
+                files_total: self.files_total,
+                bytes_per_sec: bps,
+                done,
+                cancelled,
+            },
+        );
+    }
+}
+
+fn measure_tree(p: &Path, cancel: &AtomicBool, visited: &mut HashSet<PathBuf>) -> Result<(u64, u64), String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Operação cancelada.".into());
+    }
+    let sym = fs::symlink_metadata(p).map_err(|e| e.to_string())?;
+    if sym.file_type().is_symlink() {
+        return Ok((0, 1));
+    }
+    if sym.is_dir() {
+        let Ok(canon) = fs::canonicalize(p) else {
+            return Ok((0, 0));
+        };
+        if !visited.insert(canon.clone()) {
+            return Ok((0, 0));
+        }
+        let mut bytes = 0u64;
+        let mut files = 0u64;
+        if let Ok(rd) = fs::read_dir(p) {
+            for item in rd.flatten() {
+                let (b, f) = measure_tree(&item.path(), cancel, visited)?;
+                bytes = bytes.saturating_add(b);
+                files = files.saturating_add(f);
+            }
+        }
+        visited.remove(&canon);
+        Ok((bytes, files))
+    } else {
+        Ok((sym.len(), 1))
+    }
+}
+
+pub fn copy_file_chunked<F>(
+    src: &Path,
+    dst: &Path,
+    cancel: &AtomicBool,
+    mut on_chunk: F,
+) -> Result<u64, String>
+where
+    F: FnMut(u64),
+{
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Operação cancelada.".into());
+    }
+    let mut reader = fs::File::open(src).map_err(|e| e.to_string())?;
+    let mut writer = fs::File::create(dst).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 1024 * 1024];
+    let mut copied = 0u64;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            drop(writer);
+            let _ = fs::remove_file(dst);
+            return Err("Operação cancelada.".into());
+        }
+        let n = match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) => {
+                drop(writer);
+                let _ = fs::remove_file(dst);
+                return Err(e.to_string());
+            }
+        };
+        if let Err(e) = writer.write_all(&buf[..n]) {
+            drop(writer);
+            let _ = fs::remove_file(dst);
+            return Err(e.to_string());
+        }
+        copied = copied.saturating_add(n as u64);
+        on_chunk(n as u64);
+    }
+    if let Err(e) = writer.flush() {
+        drop(writer);
+        let _ = fs::remove_file(dst);
+        return Err(e.to_string());
+    }
+    if let Ok(meta) = fs::metadata(src) {
+        let _ = fs::set_permissions(dst, meta.permissions());
+    }
+    Ok(copied)
+}
+
+fn copy_recursive_inner(
+    src: &Path,
+    dst: &Path,
+    visited: &mut HashSet<PathBuf>,
+    cancel: &AtomicBool,
+    mut tracker: Option<&mut TransferTracker<'_>>,
+) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Operação cancelada.".into());
+    }
+    let sym = fs::symlink_metadata(src).map_err(|e| e.to_string())?;
+    if sym.file_type().is_symlink() {
+        #[cfg(unix)]
+        {
+            let target = fs::read_link(src).map_err(|e| e.to_string())?;
+            std::os::unix::fs::symlink(&target, dst).map_err(|e| e.to_string())?;
+            if let Some(t) = tracker.as_deref_mut() {
+                t.files_done = t.files_done.saturating_add(1);
+                t.emit(false, false, false);
+            }
+            return Ok(());
+        }
+        #[cfg(not(unix))]
+        {
+            return Err("Links simbólicos não suportados nesta plataforma.".into());
+        }
+    }
+    if sym.is_dir() {
+        let s = fs::canonicalize(src).map_err(|e| e.to_string())?;
+        if let Some(p) = dst.parent() {
+            if let Ok(d) = fs::canonicalize(p) {
+                if d.starts_with(&s) {
+                    return Err("Não é possível copiar uma pasta para dentro dela mesma.".into());
+                }
+            }
+        }
+        if !visited.insert(s.clone()) {
+            return Err("Ciclo de diretórios detectado durante a cópia.".into());
+        }
+        fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+        for item in fs::read_dir(src).map_err(|e| e.to_string())? {
+            let item = item.map_err(|e| e.to_string())?;
+            copy_recursive_inner(
+                &item.path(),
+                &dst.join(item.file_name()),
+                visited,
+                cancel,
+                tracker.as_deref_mut(),
+            )?;
+        }
+        visited.remove(&s);
+    } else {
+        if let Some(t) = tracker.as_deref_mut() {
+            t.current_file = src
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            t.emit(false, false, false);
+        }
+        copy_file_chunked(src, dst, cancel, |chunk| {
+            if let Some(t) = tracker.as_deref_mut() {
+                t.bytes_done = t.bytes_done.saturating_add(chunk);
+                t.emit(false, false, false);
+            }
+        })?;
+        if let Some(t) = tracker.as_deref_mut() {
+            t.files_done = t.files_done.saturating_add(1);
+            t.emit(false, false, false);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn create_directory(parent_path: String, name: String) -> Result<FileEntry, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        validate_name(&name)?;
+        let p = Path::new(&parent_path).join(&name);
+        if p.exists() {
+            return Err("Já existe um item com esse nome.".into());
+        }
+        fs::create_dir(&p).map_err(|e| e.to_string())?;
+        entry_from_path(&p)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn rename_entry(old_path: String, new_name: String) -> Result<FileEntry, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        validate_name(&new_name)?;
+        let old = Path::new(&old_path);
+        let target = old.parent().ok_or("Caminho inválido.")?.join(&new_name);
+        if target.exists() {
+            return Err("Já existe um item com esse nome.".into());
+        }
+        fs::rename(old, &target).map_err(|e| e.to_string())?;
+        entry_from_path(&target)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub(crate) fn copy_entries_sync(
+    sources: Vec<String>,
+    dest_dir: String,
+    app: Option<&tauri::AppHandle>,
+) -> Result<Vec<FileEntry>, String> {
+    let dest = Path::new(&dest_dir);
+    if !dest.is_dir() {
+        return Err("Destino inválido.".into());
+    }
+    let mut validated = Vec::with_capacity(sources.len());
+    for s in sources {
+        let sp = PathBuf::from(&s);
+        fs::symlink_metadata(&sp).map_err(|e| format!("Origem indisponível ({s}): {e}"))?;
+        let name = sp
+            .file_name()
+            .ok_or("Caminho inválido.")?
+            .to_string_lossy()
+            .to_string();
+        validated.push((sp, name));
+    }
+
+    let id = format!("tr-{}", NEXT_TRANSFER_ID.fetch_add(1, Ordering::Relaxed));
+    let cancel = Arc::new(AtomicBool::new(false));
+    if app.is_some() {
+        if let Ok(mut guard) = transfer_registry().lock() {
+            guard.insert(id.clone(), Arc::clone(&cancel));
+        }
+    }
+
+    let mut total_bytes = 0u64;
+    let mut total_files = 0u64;
+    let mut m_visited = HashSet::new();
+    for (sp, _) in &validated {
+        if let Ok((b, f)) = measure_tree(sp, &cancel, &mut m_visited) {
+            total_bytes = total_bytes.saturating_add(b);
+            total_files = total_files.saturating_add(f);
+        }
+    }
+
+    let mut tracker = TransferTracker::new(
+        app,
+        id.clone(),
+        "copy",
+        total_bytes,
+        total_files,
+    );
+    tracker.emit(true, false, false);
+
+    let mut out = Vec::with_capacity(validated.len());
+    let mut res: Result<(), String> = Ok(());
+    for (sp, name) in validated {
+        let target = unique_dest_path(dest, &name);
+        let mut visited = HashSet::new();
+        if let Err(e) = copy_recursive_inner(&sp, &target, &mut visited, &cancel, Some(&mut tracker))
+        {
+            res = Err(e);
+            break;
+        }
+        match entry_from_path(&target) {
+            Ok(ent) => out.push(ent),
+            Err(e) => {
+                res = Err(e);
+                break;
+            }
+        }
+    }
+
+    let was_cancelled = cancel.load(Ordering::Relaxed);
+    tracker.emit(true, true, was_cancelled);
+    if app.is_some() {
+        if let Ok(mut guard) = transfer_registry().lock() {
+            guard.remove(&id);
+        }
+    }
+
+    res?;
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn copy_entries(
+    app: tauri::AppHandle,
+    sources: Vec<String>,
+    dest_dir: String,
+) -> Result<Vec<FileEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || copy_entries_sync(sources, dest_dir, Some(&app)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn move_to_trash(paths: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let status = crate::system::host_command("gio")
+            .arg("trash")
+            .arg("--")
+            .args(&paths)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("Falha ao mover para a Lixeira.".into())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_disk_space(path: String) -> Result<SpaceInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || get_disk_space_sync(path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn get_disk_space_sync(path: String) -> Result<SpaceInfo, String> {
+    let target = if path.starts_with("cascade://") {
+        home_dir().to_string_lossy().to_string()
+    } else {
+        path
+    };
+    let out = Command::new("df")
+        .args(["-B1", "--output=size,avail", "--", &target])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().nth(1).ok_or("df sem saída")?;
+    let mut it = line.split_whitespace();
+    Ok(SpaceInfo {
+        total_bytes: it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+        avail_bytes: it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+    })
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(hex) = std::str::from_utf8(&b[i + 1..i + 3]) {
+                if let Ok(v) = u8::from_str_radix(hex, 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+pub fn parse_trashinfo_path(content: &str, home: &Path) -> Option<PathBuf> {
+    let raw = content.lines().find_map(|l| l.trim().strip_prefix("Path="))?;
+    let decoded = percent_decode(raw);
+    let p = PathBuf::from(&decoded);
+    Some(if p.is_absolute() { p } else { home.join(p) })
+}
+
+fn remove_any(p: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(p).map_err(|e| e.to_string())?;
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        fs::remove_dir_all(p).map_err(|e| e.to_string())
+    } else {
+        fs::remove_file(p).map_err(|e| e.to_string())
+    }
+}
+
+fn move_path_with_progress(
+    src: &Path,
+    dst: &Path,
+    cancel: &AtomicBool,
+    tracker: Option<&mut TransferTracker<'_>>,
+) -> Result<(), String> {
+    if fs::rename(src, dst).is_ok() {
+        return Ok(());
+    }
+    let mut visited = HashSet::new();
+    copy_recursive_inner(src, dst, &mut visited, cancel, tracker)?;
+    remove_any(src)
+}
+
+fn move_path(src: &Path, dst: &Path) -> Result<(), String> {
+    let cancel = AtomicBool::new(false);
+    move_path_with_progress(src, dst, &cancel, None)
+}
+
+fn in_trash(p: &Path) -> bool {
+    match (p.parent().and_then(|x| fs::canonicalize(x).ok()), fs::canonicalize(trash_files_dir()).ok()) {
+        (Some(a), Some(b)) => a == b && p.file_name().is_some(),
+        _ => false,
+    }
+}
+
+pub(crate) fn move_entries_sync(
+    sources: Vec<String>,
+    dest_dir: String,
+    app: Option<&tauri::AppHandle>,
+) -> Result<Vec<FileEntry>, String> {
+    let dest = Path::new(&dest_dir);
+    if !dest.is_dir() {
+        return Err("Destino inválido.".into());
+    }
+    let dest_canon = fs::canonicalize(dest).map_err(|e| e.to_string())?;
+    let mut validated = Vec::with_capacity(sources.len());
+    for s in sources {
+        let sp = PathBuf::from(&s);
+        if sp.parent().and_then(|x| fs::canonicalize(x).ok()).as_deref() == Some(dest_canon.as_path()) {
+            continue;
+        }
+        let sym = fs::symlink_metadata(&sp).map_err(|e| e.to_string())?;
+        if sym.is_dir() && !sym.file_type().is_symlink() {
+            let src_canon = fs::canonicalize(&sp).map_err(|e| e.to_string())?;
+            if dest_canon.starts_with(&src_canon) {
+                return Err("Não é possível mover uma pasta para dentro dela mesma.".into());
+            }
+        }
+        let name = sp.file_name().ok_or("Caminho inválido.")?.to_string_lossy().to_string();
+        validated.push((sp, name));
+    }
+
+    let id = format!("tr-{}", NEXT_TRANSFER_ID.fetch_add(1, Ordering::Relaxed));
+    let cancel = Arc::new(AtomicBool::new(false));
+    if app.is_some() {
+        if let Ok(mut guard) = transfer_registry().lock() {
+            guard.insert(id.clone(), Arc::clone(&cancel));
+        }
+    }
+
+    let mut total_bytes = 0u64;
+    let mut total_files = 0u64;
+    let mut m_visited = HashSet::new();
+    for (sp, _) in &validated {
+        if let Ok((b, f)) = measure_tree(sp, &cancel, &mut m_visited) {
+            total_bytes = total_bytes.saturating_add(b);
+            total_files = total_files.saturating_add(f);
+        }
+    }
+
+    let mut tracker = TransferTracker::new(
+        app,
+        id.clone(),
+        "move",
+        total_bytes,
+        total_files,
+    );
+    tracker.emit(true, false, false);
+
+    let mut out = Vec::new();
+    let mut res: Result<(), String> = Ok(());
+    for (sp, name) in validated {
+        let target = unique_dest_path(dest, &name);
+        if let Err(e) = move_path_with_progress(&sp, &target, &cancel, Some(&mut tracker)) {
+            res = Err(e);
+            break;
+        }
+        match entry_from_path(&target) {
+            Ok(ent) => out.push(ent),
+            Err(e) => {
+                res = Err(e);
+                break;
+            }
+        }
+    }
+
+    let was_cancelled = cancel.load(Ordering::Relaxed);
+    tracker.emit(true, true, was_cancelled);
+    if app.is_some() {
+        if let Ok(mut guard) = transfer_registry().lock() {
+            guard.remove(&id);
+        }
+    }
+
+    res?;
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn move_entries(
+    app: tauri::AppHandle,
+    sources: Vec<String>,
+    dest_dir: String,
+) -> Result<Vec<FileEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || move_entries_sync(sources, dest_dir, Some(&app)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn restore_from_trash(paths: Vec<String>) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut restored = Vec::new();
+        for s in paths {
+            let p = Path::new(&s);
+            if !in_trash(p) {
+                return Err("Item não está na Lixeira.".into());
+            }
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            let info = trash_info_dir().join(format!("{name}.trashinfo"));
+            let content = fs::read_to_string(&info)
+                .map_err(|_| format!("Sem informações de origem para “{name}”."))?;
+            let orig =
+                parse_trashinfo_path(&content, &home_dir()).ok_or("Caminho de origem inválido.")?;
+            let parent = orig.parent().ok_or("Caminho de origem inválido.")?;
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            let fname = orig
+                .file_name()
+                .ok_or("Caminho de origem inválido.")?
+                .to_string_lossy()
+                .to_string();
+            let target = unique_dest_path(parent, &fname);
+            move_path(p, &target)?;
+            let _ = fs::remove_file(&info);
+            restored.push(target.to_string_lossy().to_string());
+        }
+        Ok(restored)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn delete_permanently(paths: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        for s in paths {
+            let p = Path::new(&s);
+            if !in_trash(p) {
+                return Err("Só é possível excluir permanentemente itens da Lixeira.".into());
+            }
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            remove_any(p)?;
+            let _ = fs::remove_file(trash_info_dir().join(format!("{name}.trashinfo")));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn empty_trash() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        for dir in [trash_files_dir(), trash_info_dir()] {
+            if let Ok(rd) = fs::read_dir(&dir) {
+                for item in rd.flatten() {
+                    remove_any(&item.path())?;
+                }
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ---------------- PDF ----------------
+
+pub(crate) fn preview_cache_dir() -> PathBuf {
+    let d = std::env::temp_dir().join("cascade-preview-cache");
+    let _ = fs::create_dir_all(&d);
+    d
+}
+
+pub(crate) fn fnv1a_hex(input: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in input.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
+pub(crate) fn prune_cache(dir: &Path, keep: usize) {
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            Some((m.modified().ok()?, e.path()))
+        })
+        .collect();
+    if files.len() <= keep {
+        return;
+    }
+    files.sort_by_key(|(t, _)| *t);
+    let extra = files.len() - keep;
+    for (_, p) in files.iter().take(extra) {
+        let _ = fs::remove_file(p);
+    }
+}
+
+fn read_pdf_page_count(path: &Path) -> Option<u32> {
+    let out = crate::system::host_command("pdfinfo").arg(path).output().ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .find_map(|l| l.strip_prefix("Pages:"))
+        .and_then(|v| v.trim().parse().ok())
+}
+
+fn render_pdf_page_cached(path: &Path, page: u32, max_dim: u32) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let key = format!("{}|{}|{}|{}|{}", path.display(), mtime, meta.len(), page, max_dim);
+    let dir = preview_cache_dir();
+    let stem = format!("pdf_{}", fnv1a_hex(&key));
+    let out_png = dir.join(format!("{stem}.png"));
+    if out_png.exists() {
+        return Ok(out_png.to_string_lossy().to_string());
+    }
+    let out = crate::system::host_command("pdftoppm")
+        .args([
+            "-png",
+            "-singlefile",
+            "-f",
+            &page.to_string(),
+            "-l",
+            &page.to_string(),
+            "-scale-to",
+            &max_dim.to_string(),
+        ])
+        .arg(path)
+        .arg(dir.join(&stem))
+        .output()
+        .map_err(|e| format!("pdftoppm indisponível: {e}"))?;
+    if !out.status.success() || !out_png.exists() {
+        return Err("Não foi possível renderizar o PDF.".into());
+    }
+    prune_cache(&dir, 80);
+    Ok(out_png.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn render_pdf_page(path: String, page: u32, max_dim: u32) -> Result<String, String> {
+    let page = page.max(1);
+    let max_dim = max_dim.clamp(200, 4000);
+    tauri::async_runtime::spawn_blocking(move || render_pdf_page_cached(Path::new(&path), page, max_dim))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn render_video_poster_cached(path: &Path) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let key = format!("vid|{}|{}|{}", path.display(), mtime, meta.len());
+    let dir = preview_cache_dir();
+    let out_jpg = dir.join(format!("vid_{}.jpg", fnv1a_hex(&key)));
+    if out_jpg.exists() && fs::metadata(&out_jpg).map(|m| m.len() > 0).unwrap_or(false) {
+        return Ok(out_jpg.to_string_lossy().to_string());
+    }
+    let attempt = |seek: Option<&str>| -> bool {
+        let mut cmd = Command::new("ffmpeg");
+        cmd.args(["-y", "-v", "error"]);
+        if let Some(s) = seek {
+            cmd.args(["-ss", s]);
+        }
+        cmd.arg("-i")
+            .arg(path)
+            .args(["-frames:v", "1", "-vf", "scale='min(900,iw)':-2", "-q:v", "3"])
+            .arg(&out_jpg);
+        cmd.output().map(|o| o.status.success()).unwrap_or(false)
+            && fs::metadata(&out_jpg).map(|m| m.len() > 0).unwrap_or(false)
+    };
+    if attempt(Some("0.5")) || attempt(None) {
+        prune_cache(&dir, 120);
+        Ok(out_jpg.to_string_lossy().to_string())
+    } else {
+        let _ = fs::remove_file(&out_jpg);
+        Err("Não foi possível extrair miniatura do vídeo.".into())
+    }
+}
+
+// ---------------- ZIP / DOCX / ODT ----------------
+
+fn le16(b: &[u8], i: usize) -> usize {
+    u16::from_le_bytes([b[i], b[i + 1]]) as usize
+}
+
+fn le32(b: &[u8], i: usize) -> u64 {
+    u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as u64
+}
+
+pub fn read_zip_entry(zip_path: &Path, target: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let bad = || "Arquivo ZIP inválido.".to_string();
+    let mut f = fs::File::open(zip_path).map_err(|e| e.to_string())?;
+    let len = f.metadata().map_err(|e| e.to_string())?.len();
+    let tail_len = len.min(65_557) as usize;
+    f.seek(SeekFrom::End(-(tail_len as i64))).map_err(|e| e.to_string())?;
+    let mut tail = vec![0u8; tail_len];
+    f.read_exact(&mut tail).map_err(|e| e.to_string())?;
+    if tail.len() < 22 {
+        return Err(bad());
+    }
+    let eocd = (0..=tail.len() - 22)
+        .rev()
+        .find(|&i| tail[i..i + 4] == [0x50, 0x4b, 0x05, 0x06])
+        .ok_or_else(bad)?;
+    let cd_size = le32(&tail, eocd + 12);
+    let cd_off = le32(&tail, eocd + 16);
+    if cd_size > 16 * 1024 * 1024 {
+        return Err(bad());
+    }
+    f.seek(SeekFrom::Start(cd_off)).map_err(|e| e.to_string())?;
+    let mut cd = vec![0u8; cd_size as usize];
+    f.read_exact(&mut cd).map_err(|e| e.to_string())?;
+
+    let mut pos = 0usize;
+    while pos + 46 <= cd.len() {
+        if cd[pos..pos + 4] != [0x50, 0x4b, 0x01, 0x02] {
+            break;
+        }
+        let method = le16(&cd, pos + 10);
+        let comp_size = le32(&cd, pos + 20);
+        let name_len = le16(&cd, pos + 28);
+        let extra_len = le16(&cd, pos + 30);
+        let comment_len = le16(&cd, pos + 32);
+        let local_off = le32(&cd, pos + 42);
+        if pos + 46 + name_len > cd.len() {
+            break;
+        }
+        let name = &cd[pos + 46..pos + 46 + name_len];
+        if name == target.as_bytes() {
+            if comp_size > 32 * 1024 * 1024 {
+                return Err("Entrada ZIP grande demais.".into());
+            }
+            f.seek(SeekFrom::Start(local_off)).map_err(|e| e.to_string())?;
+            let mut lh = [0u8; 30];
+            f.read_exact(&mut lh).map_err(|e| e.to_string())?;
+            if lh[0..4] != [0x50, 0x4b, 0x03, 0x04] {
+                return Err(bad());
+            }
+            let skip = le16(&lh, 26) + le16(&lh, 28);
+            f.seek(SeekFrom::Current(skip as i64)).map_err(|e| e.to_string())?;
+            let mut data = vec![0u8; comp_size as usize];
+            f.read_exact(&mut data).map_err(|e| e.to_string())?;
+            return match method {
+                0 => {
+                    if data.len() > max_bytes {
+                        Err("Conteúdo grande demais.".into())
+                    } else {
+                        Ok(data)
+                    }
+                }
+                8 => {
+                    let mut out = Vec::new();
+                    flate2::read::DeflateDecoder::new(&data[..])
+                        .take(max_bytes as u64 + 1)
+                        .read_to_end(&mut out)
+                        .map_err(|e| e.to_string())?;
+                    if out.len() > max_bytes {
+                        Err("Conteúdo grande demais.".into())
+                    } else {
+                        Ok(out)
+                    }
+                }
+                _ => Err("Compressão ZIP não suportada.".into()),
+            };
+        }
+        pos += 46 + name_len + extra_len + comment_len;
+    }
+    Err("Entrada não encontrada no ZIP.".into())
+}
+
+fn xml_unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        if let Some(end) = rest.find(';').filter(|&e| e <= 10) {
+            let ent = &rest[1..end];
+            let ch = match ent {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                _ => ent
+                    .strip_prefix("#x")
+                    .and_then(|h| u32::from_str_radix(h, 16).ok())
+                    .or_else(|| ent.strip_prefix('#').and_then(|d| d.parse::<u32>().ok()))
+                    .and_then(char::from_u32),
+            };
+            if let Some(c) = ch {
+                out.push(c);
+                rest = &rest[end + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = &rest[1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Próxima tag de abertura a partir de `from`: (início, nome, índice do '>').
+fn next_tag(s: &str, from: usize) -> Option<(usize, &str, usize)> {
+    let b = s.as_bytes();
+    let mut i = from;
+    while i < b.len() {
+        if b[i] == b'<' && i + 1 < b.len() && b[i + 1].is_ascii_alphabetic() {
+            let name_start = i + 1;
+            let mut j = name_start;
+            while j < b.len() && !matches!(b[j], b' ' | b'>' | b'/' | b'\t' | b'\n' | b'\r') {
+                j += 1;
+            }
+            let gt = s[j..].find('>').map(|g| g + j)?;
+            return Some((i, &s[name_start..j], gt));
+        }
+        i += 1;
+    }
+    None
+}
+
+fn attr_value(tag: &str, key: &str) -> Option<String> {
+    let k = format!("{key}=\"");
+    let start = tag.find(&k)? + k.len();
+    let end = tag[start..].find('"')? + start;
+    Some(tag[start..end].to_string())
+}
+
+fn docx_paragraph_text(p: &str) -> String {
+    let mut out = String::new();
+    let mut cur = 0;
+    while let Some((start, name, gt)) = next_tag(p, cur) {
+        cur = gt + 1;
+        let self_closing = p[..gt].ends_with('/');
+        match name {
+            "w:t" if !self_closing => {
+                if let Some(end) = p[gt + 1..].find("</w:t>") {
+                    out.push_str(&xml_unescape(&p[gt + 1..gt + 1 + end]));
+                    cur = gt + 1 + end;
+                }
+            }
+            "w:tab" => out.push(' '),
+            "w:br" | "w:cr" => out.push('\n'),
+            _ => {}
+        }
+        let _ = start;
+    }
+    out.trim().to_string()
+}
+
+pub fn parse_docx_xml(xml: &str, max_blocks: usize) -> (Vec<DocBlock>, bool) {
+    let mut blocks: Vec<DocBlock> = Vec::new();
+    let mut truncated = false;
+    let mut cur = xml.find("<w:body").unwrap_or(0);
+    while let Some((start, name, gt)) = next_tag(xml, cur) {
+        let (end_tag, kind) = match name {
+            "w:tbl" => ("</w:tbl>", "table"),
+            "w:p" => ("</w:p>", "p"),
+            _ => {
+                cur = gt + 1;
+                continue;
+            }
+        };
+        let end = xml[gt..].find(end_tag).map(|e| e + gt).unwrap_or(xml.len());
+        let inner = &xml[gt + 1..end.max(gt + 1)];
+        cur = (end + end_tag.len()).min(xml.len());
+        if xml[start..gt].ends_with('/') {
+            continue;
+        }
+
+        let block = if kind == "table" {
+            let mut rows = Vec::new();
+            let mut rc = 0;
+            while let Some((_, rn, rgt)) = next_tag(inner, rc) {
+                if rn != "w:tr" {
+                    rc = rgt + 1;
+                    continue;
+                }
+                let rend = inner[rgt..].find("</w:tr>").map(|e| e + rgt).unwrap_or(inner.len());
+                let row_xml = &inner[rgt + 1..rend];
+                let mut cells = Vec::new();
+                let mut cc = 0;
+                while let Some((_, cn, cgt)) = next_tag(row_xml, cc) {
+                    if cn != "w:tc" {
+                        cc = cgt + 1;
+                        continue;
+                    }
+                    let cend = row_xml[cgt..].find("</w:tc>").map(|e| e + cgt).unwrap_or(row_xml.len());
+                    let cell_xml = &row_xml[cgt + 1..cend];
+                    let mut parts = Vec::new();
+                    let mut pc = 0;
+                    while let Some((_, pn, pgt)) = next_tag(cell_xml, pc) {
+                        if pn == "w:p" {
+                            let pend = cell_xml[pgt..].find("</w:p>").map(|e| e + pgt).unwrap_or(cell_xml.len());
+                            let t = docx_paragraph_text(&cell_xml[pgt + 1..pend]);
+                            if !t.is_empty() {
+                                parts.push(t);
+                            }
+                            pc = pend;
+                        } else {
+                            pc = pgt + 1;
+                        }
+                    }
+                    cells.push(parts.join(" "));
+                    cc = cend + 7;
+                }
+                if !cells.is_empty() {
+                    rows.push(cells);
+                }
+                rc = rend + 7;
+            }
+            if rows.is_empty() {
+                continue;
+            }
+            DocBlock { kind: "table".into(), level: None, text: None, rows: Some(rows) }
+        } else {
+            let text = docx_paragraph_text(inner);
+            if text.is_empty() {
+                continue;
+            }
+            let style = inner
+                .find("<w:pStyle")
+                .and_then(|i| attr_value(&inner[i..], "w:val"))
+                .unwrap_or_default()
+                .to_lowercase();
+            let digits: Option<u8> = style
+                .chars()
+                .filter(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .ok();
+            let is_heading = style.starts_with("heading")
+                || style.starts_with("ttulo")
+                || style.starts_with("título")
+                || style == "title"
+                || style == "subtitle";
+            if is_heading {
+                let level = if style == "title" {
+                    1
+                } else if style == "subtitle" {
+                    2
+                } else {
+                    digits.unwrap_or(1).clamp(1, 6)
+                };
+                DocBlock { kind: "heading".into(), level: Some(level), text: Some(text), rows: None }
+            } else if inner.contains("<w:numPr") {
+                DocBlock { kind: "list".into(), level: None, text: Some(text), rows: None }
+            } else {
+                DocBlock { kind: "paragraph".into(), level: None, text: Some(text), rows: None }
+            }
+        };
+
+        if blocks.len() >= max_blocks {
+            truncated = true;
+            break;
+        }
+        blocks.push(block);
+    }
+    (blocks, truncated)
+}
+
+fn strip_odt_tags(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let Some(gt) = rest[i..].find('>') else { break };
+        let tag = &rest[i + 1..i + gt];
+        if tag.starts_with("text:s") && !tag.starts_with("text:span") {
+            out.push(' ');
+        } else if tag.starts_with("text:tab") {
+            out.push(' ');
+        } else if tag.starts_with("text:line-break") {
+            out.push('\n');
+        }
+        rest = &rest[i + gt + 1..];
+    }
+    out.push_str(rest);
+    xml_unescape(&out).trim().to_string()
+}
+
+pub fn parse_odt_xml(xml: &str, max_blocks: usize) -> (Vec<DocBlock>, bool) {
+    let mut blocks = Vec::new();
+    let mut truncated = false;
+    let mut cur = xml.find("<office:text").unwrap_or(0);
+    while let Some((start, name, gt)) = next_tag(xml, cur) {
+        let (end_tag, heading) = match name {
+            "text:h" => ("</text:h>", true),
+            "text:p" => ("</text:p>", false),
+            _ => {
+                cur = gt + 1;
+                continue;
+            }
+        };
+        let open = xml[start..=gt].to_string();
+        let end = xml[gt..].find(end_tag).map(|e| e + gt).unwrap_or(xml.len());
+        let inner = &xml[gt + 1..end.max(gt + 1)];
+        cur = (end + end_tag.len()).min(xml.len());
+        if open.ends_with("/>") {
+            continue;
+        }
+        let text = strip_odt_tags(inner);
+        if text.is_empty() {
+            continue;
+        }
+        if blocks.len() >= max_blocks {
+            truncated = true;
+            break;
+        }
+        blocks.push(if heading {
+            let level = attr_value(&open, "text:outline-level")
+                .and_then(|v| v.parse::<u8>().ok())
+                .unwrap_or(1)
+                .clamp(1, 6);
+            DocBlock { kind: "heading".into(), level: Some(level), text: Some(text), rows: None }
+        } else {
+            DocBlock { kind: "paragraph".into(), level: None, text: Some(text), rows: None }
+        });
+    }
+    (blocks, truncated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmpdir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("cascade-test-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn png_dimensions() {
+        let d = tmpdir("png");
+        let f = d.join("a.png");
+        let mut data = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+        data.extend_from_slice(b"IHDR");
+        data.extend_from_slice(&3840u32.to_be_bytes());
+        data.extend_from_slice(&2160u32.to_be_bytes());
+        fs::write(&f, data).unwrap();
+        assert_eq!(read_image_dimensions(&f), Some((3840, 2160)));
+    }
+
+    #[test]
+    fn xbel_accents() {
+        let x = r#"<bookmark href="file:///home/u/%C3%81rea%20de%20trabalho/a.txt" modified="2026-12-01T10:00:00Z">"#;
+        let r = parse_xbel_recent(x);
+        assert_eq!(r[0].0, "/home/u/Área de trabalho/a.txt");
+    }
+
+    #[test]
+    fn unique_names() {
+        let d = tmpdir("uniq");
+        fs::write(d.join("a.txt"), "x").unwrap();
+        assert_eq!(unique_dest_path(&d, "a.txt"), d.join("a (cópia).txt"));
+        fs::write(d.join("a (cópia).txt"), "x").unwrap();
+        assert_eq!(unique_dest_path(&d, "a.txt"), d.join("a (cópia 2).txt"));
+    }
+
+    #[test]
+    fn list_sorting_and_hidden() {
+        let d = tmpdir("list");
+        fs::write(d.join("b.txt"), "x").unwrap();
+        fs::create_dir(d.join("Zeta")).unwrap();
+        fs::write(d.join(".hid"), "x").unwrap();
+        let v = list_directory_sync(d.to_string_lossy().to_string(), false).unwrap();
+        let names: Vec<_> = v.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, vec!["Zeta", "b.txt"]);
+        let all = list_directory_sync(d.to_string_lossy().to_string(), true).unwrap();
+        assert_eq!(all.len(), 3);
+    }
+
+    #[test]
+    fn move_entries_and_self_guard() {
+        let d = tmpdir("move");
+        fs::create_dir_all(d.join("a/sub")).unwrap();
+        fs::create_dir(d.join("b")).unwrap();
+        fs::write(d.join("a/f.txt"), "x").unwrap();
+        let moved = move_entries_sync(
+            vec![d.join("a/f.txt").to_string_lossy().to_string()],
+            d.join("b").to_string_lossy().to_string(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(moved.len(), 1);
+        assert!(d.join("b/f.txt").exists() && !d.join("a/f.txt").exists());
+        let err = move_entries_sync(
+            vec![d.join("a").to_string_lossy().to_string()],
+            d.join("a/sub").to_string_lossy().to_string(),
+            None,
+        );
+        assert!(err.is_err());
+    }
+
+    #[test]
+    fn parse_trashinfo_accents_and_relative() {
+        let home = Path::new("/home/u");
+        let abs = "[Trash Info]\nPath=/home/u/%C3%81rea%20de%20trabalho/a.txt\nDeletionDate=2026-12-01T10:00:00\n";
+        assert_eq!(
+            parse_trashinfo_path(abs, home),
+            Some(PathBuf::from("/home/u/Área de trabalho/a.txt"))
+        );
+        let rel = "[Trash Info]\nPath=docs/b.txt\n";
+        assert_eq!(parse_trashinfo_path(rel, home), Some(PathBuf::from("/home/u/docs/b.txt")));
+    }
+
+    #[test]
+    fn docx_zip_and_xml_preview() {
+        use flate2::write::DeflateEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+
+        let xml = r#"<?xml version="1.0"?><w:document><w:body>
+<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Título Principal</w:t></w:r></w:p>
+<w:p><w:r><w:t xml:space="preserve">Ação &amp; reação</w:t></w:r></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr><w:r><w:t>Item de lista</w:t></w:r></w:p>
+<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr>
+<w:tr><w:tc><w:p><w:r><w:t>A2</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B2</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+</w:body></w:document>"#;
+
+        let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(xml.as_bytes()).unwrap();
+        let comp = enc.finish().unwrap();
+        let name = b"word/document.xml";
+
+        let mut zip: Vec<u8> = Vec::new();
+        // local header
+        zip.extend_from_slice(&[0x50, 0x4b, 0x03, 0x04, 20, 0, 0, 0, 8, 0, 0, 0, 0, 0]);
+        zip.extend_from_slice(&0u32.to_le_bytes()); // crc (ignorado)
+        zip.extend_from_slice(&(comp.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&(xml.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(name);
+        zip.extend_from_slice(&comp);
+        // central directory
+        let cd_off = zip.len() as u32;
+        let mut cd: Vec<u8> = vec![0x50, 0x4b, 0x01, 0x02, 20, 0, 20, 0, 0, 0, 8, 0, 0, 0, 0, 0];
+        cd.extend_from_slice(&0u32.to_le_bytes());
+        cd.extend_from_slice(&(comp.len() as u32).to_le_bytes());
+        cd.extend_from_slice(&(xml.len() as u32).to_le_bytes());
+        cd.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        cd.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // extra,comment,disk,attrs
+        cd.extend_from_slice(&0u32.to_le_bytes()); // local offset
+        cd.extend_from_slice(name);
+        zip.extend_from_slice(&cd);
+        // EOCD
+        zip.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 1, 0, 1, 0]);
+        zip.extend_from_slice(&(cd.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&cd_off.to_le_bytes());
+        zip.extend_from_slice(&[0, 0]);
+
+        let d = tmpdir("docx");
+        let f = d.join("t.docx");
+        fs::write(&f, &zip).unwrap();
+
+        let bytes = read_zip_entry(&f, "word/document.xml", 1024 * 1024).unwrap();
+        assert_eq!(bytes, xml.as_bytes());
+        assert!(read_zip_entry(&f, "nao/existe.xml", 1024).is_err());
+
+        let (blocks, truncated) = parse_docx_xml(&String::from_utf8(bytes).unwrap(), 250);
+        assert!(!truncated);
+        assert_eq!(blocks.len(), 4);
+        assert_eq!(blocks[0].kind, "heading");
+        assert_eq!(blocks[0].text.as_deref(), Some("Título Principal"));
+        assert_eq!(blocks[1].text.as_deref(), Some("Ação & reação"));
+        assert_eq!(blocks[2].kind, "list");
+        assert_eq!(blocks[3].kind, "table");
+        assert_eq!(blocks[3].rows.as_ref().unwrap()[1], vec!["A2", "B2"]);
+    }
+
+    #[test]
+    fn classify_downloaded_packages_and_apps() {
+        assert_eq!(
+            classify_file(Path::new("DriveCraft.tar.gz"), false),
+            ("Arquivo compactado TAR".into(), "archive".into())
+        );
+        assert_eq!(
+            classify_file(Path::new("DriveCraft.AppImage"), false),
+            ("Aplicativo AppImage".into(), "executable".into())
+        );
+        assert_eq!(
+            classify_file(Path::new("mt5setup.exe"), false),
+            ("Executável Windows".into(), "executable".into())
+        );
+        assert_eq!(
+            classify_file(Path::new("tracedraw.deb"), false),
+            ("Pacote Debian".into(), "package".into())
+        );
+        assert_eq!(
+            classify_file(Path::new("Turbo.flatpak"), false),
+            ("Pacote Flatpak".into(), "package".into())
+        );
+        assert_eq!(
+            classify_file(Path::new("planilha.xlsx"), false),
+            ("Planilha".into(), "spreadsheet".into())
+        );
+        assert_eq!(
+            classify_file(Path::new("slides.pptx"), false),
+            ("Apresentação".into(), "presentation".into())
+        );
+        assert_eq!(
+            classify_file(Path::new("layout.psd"), false),
+            ("Documento Photoshop".into(), "psd".into())
+        );
+    }
+
+    #[test]
+    fn copy_entries_rejects_invalid_dest_and_missing_source() {
+        let d = tmpdir("copy-guards");
+        let existing = d.join("ok.txt");
+        let missing = d.join("missing.txt");
+        let dest_dir = d.join("dest");
+        fs::write(&existing, "hello").unwrap();
+        fs::create_dir_all(&dest_dir).unwrap();
+
+        assert!(copy_entries_sync(
+            vec![existing.to_string_lossy().to_string()],
+            d.join("no-such-dest").to_string_lossy().to_string(),
+            None,
+        )
+        .is_err());
+
+        assert!(copy_entries_sync(
+            vec![
+                existing.to_string_lossy().to_string(),
+                missing.to_string_lossy().to_string(),
+            ],
+            dest_dir.to_string_lossy().to_string(),
+            None,
+        )
+        .is_err());
+        assert!(!dest_dir.join("ok.txt").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_entries_preserves_valid_and_broken_symlinks_and_collision() {
+        let d = tmpdir("copy-symlinks");
+        let src = d.join("src");
+        let dest = d.join("dest");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+
+        let target_file = src.join("real.txt");
+        fs::write(&target_file, "real").unwrap();
+        let valid_link = src.join("valid-link");
+        let broken_link = src.join("broken-link");
+        std::os::unix::fs::symlink(&target_file, &valid_link).unwrap();
+        std::os::unix::fs::symlink(src.join("nonexistent"), &broken_link).unwrap();
+
+        let copied = copy_entries_sync(
+            vec![
+                valid_link.to_string_lossy().to_string(),
+                broken_link.to_string_lossy().to_string(),
+            ],
+            dest.to_string_lossy().to_string(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(copied.len(), 2);
+        assert!(fs::symlink_metadata(dest.join("valid-link"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert!(fs::symlink_metadata(dest.join("broken-link"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+
+        // Second copy of broken symlink must collide cleanly into "(cópia)" instead of EEXIST
+        copy_entries_sync(
+            vec![broken_link.to_string_lossy().to_string()],
+            dest.to_string_lossy().to_string(),
+            None,
+        )
+        .unwrap();
+        assert!(fs::symlink_metadata(dest.join("broken-link (cópia)"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn copy_entries_recursive_and_self_containment_guard() {
+        let d = tmpdir("copy-rec");
+        let folder = d.join("folder");
+        let nested = folder.join("sub");
+        let dest = d.join("dest");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(nested.join("a.txt"), "abc").unwrap();
+
+        let copied = copy_entries_sync(
+            vec![folder.to_string_lossy().to_string()],
+            dest.to_string_lossy().to_string(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(copied.len(), 1);
+        assert_eq!(
+            fs::read_to_string(dest.join("folder/sub/a.txt")).unwrap(),
+            "abc"
+        );
+
+        // Copying folder into itself / its child must fail
+        assert!(copy_entries_sync(
+            vec![folder.to_string_lossy().to_string()],
+            nested.to_string_lossy().to_string(),
+            None,
+        )
+        .is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn search_filesystem_bfs_and_hidden() {
+        let d = tmpdir("search-bfs");
+        let sub = d.join("sub");
+        let hid = d.join(".hidden_dir");
+        fs::create_dir_all(&sub).unwrap();
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(d.join("alpha.txt"), "1").unwrap();
+        fs::write(sub.join("beta_alpha.md"), "2").unwrap();
+        fs::write(hid.join("secret_alpha.txt"), "3").unwrap();
+
+        let vis = search_filesystem_sync(Path::new(&d), "alpha", false, 50);
+        let names: Vec<String> = vis.iter().map(|e| e.name.clone()).collect();
+        assert_eq!(names, vec!["alpha.txt", "beta_alpha.md"]);
+
+        let all = search_filesystem_sync(Path::new(&d), "alpha", true, 50);
+        assert_eq!(all.len(), 3);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rotate_image_left_png() {
+        let d = tmpdir("rotate-png");
+        let img_path = d.join("rect.png");
+        let pb = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, 4, 2).unwrap();
+        pb.savev(&img_path, "png", &[]).unwrap();
+
+        let entry = rotate_image_left_sync(&img_path).unwrap();
+        assert_eq!(entry.name, "rect.png");
+        let pb2 = gdk_pixbuf::Pixbuf::from_file(&img_path).unwrap();
+        assert_eq!((pb2.width(), pb2.height()), (2, 4));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn copy_file_chunked_copies_large_payload_and_tracks_bytes() {
+        let d = tmpdir("chunked-ok");
+        let src = d.join("big.bin");
+        let dst = d.join("out.bin");
+        let data = vec![0x5Au8; 2 * 1024 * 1024 + 123];
+        fs::write(&src, &data).unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let mut reported = 0u64;
+        let total = copy_file_chunked(&src, &dst, &cancel, |n| reported += n).unwrap();
+        assert_eq!(total, data.len() as u64);
+        assert_eq!(reported, data.len() as u64);
+        assert_eq!(fs::read(&dst).unwrap(), data);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn copy_file_chunked_cancel_cleans_partial_file() {
+        let d = tmpdir("chunked-cancel");
+        let src = d.join("big.bin");
+        let dst = d.join("partial.bin");
+        fs::write(&src, vec![0xA5u8; 3 * 1024 * 1024]).unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let res = copy_file_chunked(&src, &dst, &cancel, |_| {
+            cancel.store(true, Ordering::Relaxed);
+        });
+        assert!(res.is_err());
+        assert!(!dst.exists(), "partial destination file should be removed on cancel");
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
+fn search_filesystem_sync(
+    root: &Path,
+    query: &str,
+    show_hidden: bool,
+    max_results: usize,
+) -> Vec<FileEntry> {
+    let q = query.trim().to_lowercase();
+    if q.len() < 2 {
+        return Vec::new();
+    }
+    let started = std::time::Instant::now();
+    let timeout = std::time::Duration::from_millis(4000);
+    let mut queue = std::collections::VecDeque::new();
+    queue.push_back(root.to_path_buf());
+    let mut results = Vec::new();
+    let mut dirs_scanned = 0usize;
+
+    while let Some(dir) = queue.pop_front() {
+        if results.len() >= max_results || dirs_scanned >= 12_000 || started.elapsed() >= timeout {
+            break;
+        }
+        dirs_scanned += 1;
+        let Ok(rd) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in rd.flatten() {
+            if results.len() >= max_results || started.elapsed() >= timeout {
+                break;
+            }
+            let p = item.path();
+            let name = item.file_name().to_string_lossy().to_string();
+            if !show_hidden && name.starts_with('.') {
+                continue;
+            }
+            if name == "lost+found" {
+                continue;
+            }
+            let Ok(sym) = fs::symlink_metadata(&p) else {
+                continue;
+            };
+            let is_symlink = sym.file_type().is_symlink();
+            let is_dir = !is_symlink && sym.is_dir();
+
+            if name.to_lowercase().contains(&q) {
+                if let Ok(entry) = entry_from_path(&p) {
+                    results.push(entry);
+                }
+            }
+            if is_dir {
+                let s = p.to_string_lossy();
+                if matches!(s.as_ref(), "/proc" | "/sys" | "/dev" | "/run") {
+                    continue;
+                }
+                queue.push_back(p);
+            }
+        }
+    }
+    sort_entries(&mut results);
+    results
+}
+
+#[tauri::command]
+pub async fn search_filesystem(
+    root: String,
+    query: String,
+    show_hidden: bool,
+    max_results: Option<usize>,
+) -> Result<Vec<FileEntry>, String> {
+    let limit = max_results.unwrap_or(200).min(500);
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(search_filesystem_sync(Path::new(&root), &query, show_hidden, limit))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn rotate_image_left_sync(p: &Path) -> Result<FileEntry, String> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = p;
+        Err("Rotação suportada apenas no Linux.".into())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if !p.is_file() {
+            return Err("Arquivo não encontrado.".into());
+        }
+        let ext = ext_of(p).unwrap_or_default();
+        if ext == "webp" {
+            let tmp = p.with_file_name(format!(
+                ".cascade-rot-{}.webp",
+                p.file_name().and_then(|n| n.to_str()).unwrap_or("img")
+            ));
+            let st = Command::new("ffmpeg")
+                .args([
+                    "-y",
+                    "-v",
+                    "error",
+                    "-i",
+                    &p.to_string_lossy(),
+                    "-vf",
+                    "transpose=2",
+                    &tmp.to_string_lossy(),
+                ])
+                .status()
+                .map_err(|e| format!("Falha ao executar ffmpeg: {e}"))?;
+            if !st.success() {
+                let _ = fs::remove_file(&tmp);
+                return Err("Não foi possível girar a imagem WebP.".into());
+            }
+            fs::rename(&tmp, p).map_err(|e| e.to_string())?;
+            return entry_from_path(p);
+        }
+
+        let fmt = match ext.as_str() {
+            "png" => "png",
+            "jpg" | "jpeg" => "jpeg",
+            "bmp" => "bmp",
+            "tif" | "tiff" => "tiff",
+            "ico" => "ico",
+            _ => return Err("Formato de imagem não suportado para rotação.".into()),
+        };
+        let pb = gdk_pixbuf::Pixbuf::from_file(p)
+            .map_err(|e| format!("Não foi possível abrir a imagem: {e}"))?;
+        let rotated = pb
+            .rotate_simple(gdk_pixbuf::PixbufRotation::Counterclockwise)
+            .ok_or("Falha ao girar a imagem.")?;
+        rotated
+            .savev(p, fmt, &[])
+            .map_err(|e| format!("Não foi possível salvar a imagem girada: {e}"))?;
+        entry_from_path(p)
+    }
+}
+
+#[tauri::command]
+pub async fn rotate_image_left(path: String) -> Result<FileEntry, String> {
+    tauri::async_runtime::spawn_blocking(move || rotate_image_left_sync(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}

@@ -1,0 +1,225 @@
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
+import type {
+  ColumnData,
+  FileEntry,
+  SelectModifiers,
+  SortKey,
+  SortState,
+  TagDef,
+} from "../types/files";
+import { formatBytes, formatDate } from "../utils/format";
+import { FileIcon } from "./FileIcon";
+
+interface Props {
+  entries: FileEntry[];
+  column: ColumnData;
+  mode: "list" | "grid";
+  searching: boolean;
+  iconScale: number;
+  sort: SortState;
+  cutPaths: Set<string>;
+  folderColors: Record<string, string>;
+  tagsById: Record<string, TagDef>;
+  tagAssignments: Record<string, string[]>;
+  cacheBust: number;
+  gridRef: RefObject<HTMLDivElement | null>;
+  onSort: (key: SortKey) => void;
+  onSelect: (entry: FileEntry, mods?: SelectModifiers) => void;
+  onOpen: (entry: FileEntry) => void;
+  onContext: (e: React.MouseEvent, entry: FileEntry | null, columnPath: string) => void;
+  onDragStart: (e: React.DragEvent, entry: FileEntry, col: ColumnData) => void;
+  onDropOnPath: (destPath: string, copy: boolean, dt?: DataTransfer) => void;
+}
+
+const HEADERS: [SortKey, string][] = [
+  ["name", "Nome"],
+  ["size", "Tamanho"],
+  ["kind", "Tipo"],
+  ["modified", "Modificado"],
+];
+
+export function TraditionalView(p: Props) {
+  const root = useRef<HTMLDivElement>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const isVirtualCol = p.column.path.startsWith("cascade://");
+
+  useEffect(() => {
+    const clear = () => setDropTarget(null);
+    window.addEventListener("dragend", clear);
+    window.addEventListener("drop", clear);
+    window.addEventListener("blur", clear);
+    window.addEventListener("pointerdown", clear);
+    return () => {
+      window.removeEventListener("dragend", clear);
+      window.removeEventListener("drop", clear);
+      window.removeEventListener("blur", clear);
+      window.removeEventListener("pointerdown", clear);
+    };
+  }, []);
+
+  useEffect(() => {
+    const target =
+      root.current?.querySelector(".selected.primary") ?? root.current?.querySelector(".selected");
+    target?.scrollIntoView({ block: "nearest" });
+  }, [p.column.selected, p.mode]);
+
+  const itemProps = (e: FileEntry) => ({
+    draggable: true,
+    onClick: (ev: React.MouseEvent) =>
+      p.onSelect(e, { ctrl: ev.ctrlKey || ev.metaKey, shift: ev.shiftKey }),
+    onDoubleClick: () => p.onOpen(e),
+    onContextMenu: (ev: React.MouseEvent) => {
+      ev.stopPropagation();
+      p.onContext(ev, e, p.column.path);
+    },
+    onDragStart: (ev: React.DragEvent) => p.onDragStart(ev, e, p.column),
+    onDragEnd: () => setDropTarget(null),
+    onDragOver: (ev: React.DragEvent) => {
+      if (!e.isDir) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      ev.dataTransfer.dropEffect = ev.ctrlKey ? "copy" : "move";
+      setDropTarget(e.path);
+    },
+    onDragLeave: (ev: React.DragEvent) => {
+      if (!e.isDir) return;
+      const rel = ev.relatedTarget as Node | null;
+      if (rel && ev.currentTarget.contains(rel)) return;
+      setDropTarget((t) => (t === e.path ? null : t));
+    },
+    onDrop: (ev: React.DragEvent) => {
+      if (!e.isDir) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      setDropTarget(null);
+      p.onDropOnPath(e.path, ev.ctrlKey, ev.dataTransfer);
+    },
+  });
+
+  const itemClass = (base: string, e: FileEntry) => {
+    const sel = p.column.selectedPaths.includes(e.path) || p.column.selected === e.path;
+    const primary = p.column.selected === e.path;
+    return (
+      base +
+      (sel ? " selected" : "") +
+      (primary ? " primary" : "") +
+      (p.cutPaths.has(e.path) ? " is-cut" : "") +
+      (dropTarget === e.path ? " drop-target" : "")
+    );
+  };
+
+  const listIconSize = [16, 18, 22, 26][p.iconScale] ?? 18;
+  const gridImgSize = [52, 68, 88, 112][p.iconScale] ?? 68;
+  const gridFileSize = [38, 48, 60, 74][p.iconScale] ?? 48;
+
+  return (
+    <div
+      className={
+        (p.mode === "list" ? "list-view" : "grid-view") +
+        (dropTarget === p.column.path ? " drop-target" : "")
+      }
+      data-icon-scale={p.iconScale}
+      ref={root}
+      onContextMenu={(ev) => p.onContext(ev, null, p.column.path)}
+      onDragOver={(ev) => {
+        if (isVirtualCol) return;
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = ev.ctrlKey ? "copy" : "move";
+        setDropTarget(p.column.path);
+      }}
+      onDragLeave={(ev) => {
+        const rel = ev.relatedTarget as Node | null;
+        if (rel && ev.currentTarget.contains(rel)) return;
+        setDropTarget((t) => (t === p.column.path ? null : t));
+      }}
+      onDrop={(ev) => {
+        ev.preventDefault();
+        setDropTarget(null);
+        if (!isVirtualCol) p.onDropOnPath(p.column.path, ev.ctrlKey, ev.dataTransfer);
+      }}
+    >
+      {p.mode === "list" && (
+        <div className="list-header">
+          {HEADERS.map(([key, label]) => (
+            <button key={key} onClick={() => p.onSort(key)}>
+              {label}
+              {p.sort.key === key &&
+                (p.sort.asc ? <ChevronUp size={12} /> : <ChevronDown size={12} />)}
+            </button>
+          ))}
+        </div>
+      )}
+      {p.entries.length === 0 && (
+        <div className="col-empty">{p.searching ? "Nada encontrado" : "Pasta vazia"}</div>
+      )}
+      {p.mode === "list" ? (
+        p.entries.map((e) => (
+          <div key={e.path} className={itemClass("list-row", e)} {...itemProps(e)}>
+            <span className="list-name">
+              <FileIcon
+                entry={e}
+                size={listIconSize}
+                thumb
+                folderColor={e.isDir ? p.folderColors[e.path] : undefined}
+                cacheBust={p.cacheBust}
+              />
+              <span className="row-name">{e.name}</span>
+              {(p.tagAssignments[e.path]?.length ?? 0) > 0 && (
+                <span className="tag-dots">
+                  {p.tagAssignments[e.path].slice(0, 3).map((tid) => {
+                    const t = p.tagsById[tid];
+                    return t ? (
+                      <span
+                        key={tid}
+                        className="tag-dot"
+                        style={{ background: t.color }}
+                        title={t.name}
+                      />
+                    ) : null;
+                  })}
+                </span>
+              )}
+            </span>
+            <span className="num">{e.isDir ? "—" : formatBytes(e.size)}</span>
+            <span className="dim">{e.kind}</span>
+            <span className="num">{formatDate(e.modified)}</span>
+          </div>
+        ))
+      ) : (
+        <div className="grid-container" ref={p.gridRef}>
+          {p.entries.map((e) => (
+            <div key={e.path} className={itemClass("grid-card", e)} {...itemProps(e)}>
+              <div className="grid-thumb-box">
+                <FileIcon
+                  entry={e}
+                  size={e.category === "image" ? gridImgSize : gridFileSize}
+                  thumb
+                  folderColor={e.isDir ? p.folderColors[e.path] : undefined}
+                  cacheBust={p.cacheBust}
+                />
+              </div>
+              <span className="grid-label">{e.name}</span>
+              {(p.tagAssignments[e.path]?.length ?? 0) > 0 && (
+                <span className="tag-dots">
+                  {p.tagAssignments[e.path].slice(0, 3).map((tid) => {
+                    const t = p.tagsById[tid];
+                    return t ? (
+                      <span
+                        key={tid}
+                        className="tag-dot"
+                        style={{ background: t.color }}
+                        title={t.name}
+                      />
+                    ) : null;
+                  })}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

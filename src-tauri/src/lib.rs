@@ -1,0 +1,213 @@
+mod fs_ops;
+mod media_server;
+mod models;
+mod psd_preview;
+mod system;
+
+#[cfg(target_os = "linux")]
+use gtk::prelude::GtkWindowExt;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+static WINDOW_SHOWN: AtomicBool = AtomicBool::new(false);
+static WINDOW_READY: AtomicBool = AtomicBool::new(false);
+
+const STATE_VERSION: u8 = 2;
+
+#[derive(Debug, Serialize, Deserialize)]
+struct WindowState {
+    width: u32,
+    height: u32,
+    maximized: bool,
+    #[serde(default)]
+    version: u8,
+}
+
+fn window_state_path() -> PathBuf {
+    let base = std::env::var("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| fs_ops::home_dir().join(".config"));
+    base.join("cascade-files/window-state.json")
+}
+
+/// Só aceita estados salvos na versão 2 (via gtk_window_get_size, sem sombras CSD).
+fn load_window_state() -> Option<WindowState> {
+    let raw = fs::read_to_string(window_state_path()).ok()?;
+    let st: WindowState = serde_json::from_str(&raw).ok()?;
+    if st.version == STATE_VERSION && st.width >= 860 && st.height >= 520 {
+        Some(st)
+    } else {
+        None
+    }
+}
+
+fn save_window_state(win: &tauri::WebviewWindow) {
+    if win.is_minimized().unwrap_or(false) {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    let (maximized, dims) = match win.gtk_window() {
+        Ok(gw) => {
+            let max = gw.is_maximized();
+            let (w, h) = gw.size();
+            (max, Some((w.max(0) as u32, h.max(0) as u32)))
+        }
+        Err(_) => (win.is_maximized().unwrap_or(false), None),
+    };
+
+    #[cfg(not(target_os = "linux"))]
+    let (maximized, dims) = {
+        let max = win.is_maximized().unwrap_or(false);
+        let d = win.inner_size().ok().map(|sz| {
+            let scale = win.scale_factor().unwrap_or(1.0);
+            let logical = sz.to_logical::<f64>(scale);
+            (logical.width.round() as u32, logical.height.round() as u32)
+        });
+        (max, d)
+    };
+
+    let (width, height) = if maximized {
+        load_window_state()
+            .map(|p| (p.width, p.height))
+            .unwrap_or((1280, 800))
+    } else if let Some((w, h)) = dims {
+        if w < 600 || h < 400 {
+            return;
+        }
+        (w.clamp(860, 3840), h.clamp(520, 2160))
+    } else {
+        return;
+    };
+
+    let path = window_state_path();
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(&WindowState {
+        width,
+        height,
+        maximized,
+        version: STATE_VERSION,
+    }) {
+        let _ = fs::write(path, json);
+    }
+}
+
+fn reveal_window(win: &tauri::WebviewWindow) {
+    if WINDOW_SHOWN
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let _ = win.show();
+    let _ = win.set_focus();
+    // Evita que eventos iniciais de configure do Wayland sobrescrevam o tamanho salvo.
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(300));
+        WINDOW_READY.store(true, Ordering::SeqCst);
+    });
+}
+
+#[tauri::command]
+fn show_main_window(window: tauri::WebviewWindow) {
+    reveal_window(&window);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let saved = load_window_state();
+            let (init_w, init_h) = saved
+                .as_ref()
+                .map(|s| (s.width as f64, s.height as f64))
+                .unwrap_or((1280.0, 800.0));
+            let init_max = saved.as_ref().map(|s| s.maximized).unwrap_or(false);
+
+            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title("Cascade")
+                .inner_size(init_w, init_h)
+                .min_inner_size(860.0, 520.0)
+                .decorations(false)
+                .transparent(true)
+                .disable_drag_drop_handler()
+                .maximized(init_max)
+                .visible(false)
+                .build()?;
+
+            // Garantia: a janela nunca fica escondida se o frontend demorar.
+            let fallback = win.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(600));
+                reveal_window(&fallback);
+            });
+
+            let win_clone = win.clone();
+            win.on_window_event(move |event| match event {
+                WindowEvent::Resized(_) => {
+                    if WINDOW_READY.load(Ordering::SeqCst) {
+                        save_window_state(&win_clone);
+                    }
+                }
+                WindowEvent::CloseRequested { .. } => {
+                    if WINDOW_SHOWN.load(Ordering::SeqCst) {
+                        save_window_state(&win_clone);
+                    }
+                }
+                _ => {}
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            show_main_window,
+            fs_ops::list_directory,
+            fs_ops::get_file_preview,
+            fs_ops::render_pdf_page,
+            fs_ops::create_directory,
+            fs_ops::rename_entry,
+            fs_ops::copy_entries,
+            fs_ops::cancel_transfer,
+            fs_ops::move_entries,
+            fs_ops::move_to_trash,
+            fs_ops::restore_from_trash,
+            fs_ops::delete_permanently,
+            fs_ops::empty_trash,
+            fs_ops::get_disk_space,
+            fs_ops::search_filesystem,
+            fs_ops::rotate_image_left,
+            system::get_sidebar_places,
+            system::list_drives,
+            system::eject_drive,
+            system::list_network_mounts,
+            system::open_path,
+            system::open_in_terminal,
+            system::list_open_with_apps,
+            system::open_path_with,
+            system::get_pinned_paths,
+            system::save_pinned_paths,
+            system::has_filee,
+            system::convert_with_filee,
+            system::get_initial_target,
+            system::set_system_clipboard,
+            system::get_system_clipboard,
+            system::resolve_mime_icons,
+            system::get_window_controls_theme,
+            system::get_tags_store,
+            system::save_tags_store,
+            system::list_tagged_entries,
+            system::get_folder_colors,
+            system::save_folder_colors,
+            system::copy_text_to_clipboard,
+            system::analyze_drive_storage,
+            system::scan_cleaner,
+            system::run_cleaner,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

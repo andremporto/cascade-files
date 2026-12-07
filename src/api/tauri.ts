@@ -1,0 +1,82 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type {
+  AppCandidate,
+  CleanerCategory,
+  CleanerResult,
+  DriveInfo,
+  DriveStorageReport,
+  FileEntry,
+  FilePreview,
+  InitialTarget,
+  NetworkMount,
+  SidebarPlace,
+  SpaceInfo,
+  SystemClipboardData,
+  TagsStore,
+  WindowControlsTheme,
+} from "../types/files";
+
+export const api = {
+  showMainWindow: () => invoke<void>("show_main_window"),
+  renderPdfPage: (path: string, page: number, maxDim: number) =>
+    invoke<string>("render_pdf_page", { path, page, maxDim }),
+  listDirectory: (path: string, showHidden: boolean) =>
+    invoke<FileEntry[]>("list_directory", { path, showHidden }),
+  getFilePreview: (path: string) => invoke<FilePreview>("get_file_preview", { path }),
+  createDirectory: (parentPath: string, name: string) =>
+    invoke<FileEntry>("create_directory", { parentPath, name }),
+  renameEntry: (oldPath: string, newName: string) =>
+    invoke<FileEntry>("rename_entry", { oldPath, newName }),
+  copyEntries: (sources: string[], destDir: string) =>
+    invoke<FileEntry[]>("copy_entries", { sources, destDir }),
+  cancelTransfer: (id: string) => invoke<void>("cancel_transfer", { id }),
+  moveEntries: (sources: string[], destDir: string) =>
+    invoke<FileEntry[]>("move_entries", { sources, destDir }),
+  moveToTrash: (paths: string[]) => invoke<void>("move_to_trash", { paths }),
+  restoreFromTrash: (paths: string[]) => invoke<string[]>("restore_from_trash", { paths }),
+  deletePermanently: (paths: string[]) => invoke<void>("delete_permanently", { paths }),
+  emptyTrash: () => invoke<void>("empty_trash"),
+  getDiskSpace: (path: string) => invoke<SpaceInfo>("get_disk_space", { path }),
+  getSidebarPlaces: () => invoke<SidebarPlace[]>("get_sidebar_places"),
+  listDrives: () => invoke<DriveInfo[]>("list_drives"),
+  ejectDrive: (mountPoint: string) => invoke<void>("eject_drive", { mountPoint }),
+  listNetworkMounts: () => invoke<NetworkMount[]>("list_network_mounts"),
+  openPath: (path: string) => invoke<void>("open_path", { path }),
+  openInTerminal: (path: string) => invoke<void>("open_in_terminal", { path }),
+  listOpenWithApps: (path: string) => invoke<AppCandidate[]>("list_open_with_apps", { path }),
+  openPathWith: (path: string, desktopId: string) =>
+    invoke<void>("open_path_with", { path, desktopId }),
+  getPinnedPaths: () => invoke<string[]>("get_pinned_paths"),
+  savePinnedPaths: (paths: string[]) => invoke<void>("save_pinned_paths", { paths }),
+  hasFilee: () => invoke<boolean>("has_filee"),
+  convertWithFilee: (paths: string[], format: string) =>
+    invoke<string>("convert_with_filee", { paths, format }),
+  getInitialTarget: () => invoke<InitialTarget | null>("get_initial_target"),
+  setSystemClipboard: (paths: string[], cut: boolean) =>
+    invoke<void>("set_system_clipboard", { paths, cut }),
+  getSystemClipboard: () => invoke<SystemClipboardData>("get_system_clipboard"),
+  resolveMimeIcons: (keys: string[]) =>
+    invoke<Record<string, string>>("resolve_mime_icons", { keys }),
+  getWindowControlsTheme: () => invoke<WindowControlsTheme>("get_window_controls_theme"),
+  searchFilesystem: (root: string, query: string, showHidden: boolean, maxResults?: number) =>
+    invoke<FileEntry[]>("search_filesystem", { root, query, showHidden, maxResults }),
+  rotateImageLeft: (path: string) => invoke<FileEntry>("rotate_image_left", { path }),
+  getTagsStore: () => invoke<TagsStore>("get_tags_store"),
+  saveTagsStore: (store: TagsStore) => invoke<void>("save_tags_store", { store }),
+  listTaggedEntries: (tagId: string) => invoke<FileEntry[]>("list_tagged_entries", { tagId }),
+  getFolderColors: () => invoke<Record<string, string>>("get_folder_colors"),
+  saveFolderColors: (colors: Record<string, string>) =>
+    invoke<void>("save_folder_colors", { colors }),
+  copyTextToClipboard: (text: string) => invoke<void>("copy_text_to_clipboard", { text }),
+  analyzeDriveStorage: (mountPoint: string) =>
+    invoke<DriveStorageReport>("analyze_drive_storage", { mountPoint }),
+  scanCleaner: () => invoke<CleanerCategory[]>("scan_cleaner"),
+  runCleaner: (categoryIds: string[]) => invoke<CleanerResult>("run_cleaner", { categoryIds }),
+};
+
+export const getAssetUrl = (path: string, version?: string | number | null) => {
+  const base = convertFileSrc(path);
+  if (version === undefined || version === null || version === "") return base;
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}v=${encodeURIComponent(String(version))}`;
+};
