@@ -134,7 +134,10 @@ chmod +x ./Cascade_0.1.0_amd64.AppImage
 
 ---
 
-## 🛠️ Build from Source
+<details>
+<summary>🛠️ <b>Build from Source (for developers)</b></summary>
+
+<br />
 
 **Prerequisites:** Node.js 22+, Rust (stable), `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `ffmpeg`, and `poppler-utils`.
 
@@ -147,12 +150,7 @@ npm run tauri build -- --bundles deb,appimage
 ./packaging/flatpak/build-flatpak.sh
 ```
 
-To publish a new automated release with `.deb`, `.AppImage`, `.flatpak`, and `SHA256SUMS.txt`:
-```bash
-./scripts/release.sh 0.2.0
-git add -A && git commit -m "release: v0.2.0"
-git tag v0.2.0 && git push origin main --tags
-```
+</details>
 
 ---
 
