@@ -1,9 +1,9 @@
 use crate::fs_ops::{entry_from_path, home_dir, sort_entries, RECENT_PATH, TRASH_PATH};
 use crate::models::{
     AppCandidate, CleanerCategory, CleanerResult, DriveInfo, DriveStorageReport, FileEntry,
-    InitialTarget, NetworkMount, SidebarPlace, StorageCategory, SystemClipboardData, TagDef,
-    TagsStore, WindowControlAssetSet, WindowControlsAssets, WindowControlsDotColors,
-    WindowControlsTheme,
+    InitialTarget, NetworkMount, SidebarPlace, StorageCategory, SystemClipboardData,
+    SystemPreferences, TagDef, TagsStore, UpdateInfo, WindowControlAssetSet, WindowControlsAssets,
+    WindowControlsDotColors, WindowControlsTheme,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -1372,6 +1372,206 @@ fn is_stock_theme(name: &str) -> bool {
     )
 }
 
+#[cfg(target_os = "linux")]
+fn parse_portal_color_scheme(stdout: &str) -> Option<&'static str> {
+    if stdout.contains("uint32 1") {
+        Some("dark")
+    } else if stdout.contains("uint32 2") {
+        Some("light")
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn parse_kdeglobals_color_scheme(content: &str) -> Option<&'static str> {
+    let mut section = String::new();
+    let mut color_scheme: Option<String> = None;
+    let mut look_and_feel: Option<String> = None;
+    for raw in content.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].to_ascii_lowercase();
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            if section == "general" && key.eq_ignore_ascii_case("ColorScheme") {
+                color_scheme = Some(val.to_string());
+            } else if section == "kde" && key.eq_ignore_ascii_case("LookAndFeelPackage") {
+                look_and_feel = Some(val.to_string());
+            }
+        }
+    }
+    for candidate in [color_scheme, look_and_feel].into_iter().flatten() {
+        let low = candidate.to_ascii_lowercase();
+        if low.contains("dark") || low.contains("noir") || low.contains("night") {
+            return Some("dark");
+        }
+        if low.contains("light") || low == "breeze" || low == "org.kde.breeze.desktop" {
+            return Some("light");
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn parse_kwin_button_layout(content: &str) -> Option<(String, Vec<String>)> {
+    let map_char = |ch: char| -> Option<&'static str> {
+        match ch {
+            'I' => Some("minimize"),
+            'A' => Some("maximize"),
+            'X' => Some("close"),
+            _ => None,
+        }
+    };
+    let mut in_kdec = false;
+    let mut left_raw = None;
+    let mut right_raw = None;
+    for raw in content.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            in_kdec = line.eq_ignore_ascii_case("[org.kde.kdecoration2]");
+            continue;
+        }
+        if !in_kdec {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            if key.eq_ignore_ascii_case("ButtonsOnLeft") {
+                left_raw = Some(val.to_string());
+            } else if key.eq_ignore_ascii_case("ButtonsOnRight") {
+                right_raw = Some(val.to_string());
+            }
+        }
+    }
+    let left_btns: Vec<String> = left_raw
+        .as_deref()
+        .unwrap_or("")
+        .chars()
+        .filter_map(map_char)
+        .map(String::from)
+        .collect();
+    let right_btns: Vec<String> = right_raw
+        .as_deref()
+        .unwrap_or("")
+        .chars()
+        .filter_map(map_char)
+        .map(String::from)
+        .collect();
+    if left_btns.contains(&"close".to_string()) {
+        Some(("left".into(), left_btns))
+    } else if !right_btns.is_empty() {
+        Some(("right".into(), right_btns))
+    } else if !left_btns.is_empty() {
+        Some(("left".into(), left_btns))
+    } else {
+        None
+    }
+}
+
+fn parse_posix_locale(raw: &str) -> Option<String> {
+    let first = raw.split(':').next()?.trim();
+    if first.is_empty() {
+        return None;
+    }
+    let no_enc = first.split('.').next().unwrap_or(first);
+    let no_mod = no_enc.split('@').next().unwrap_or(no_enc).trim();
+    if no_mod.is_empty() || no_mod.eq_ignore_ascii_case("C") || no_mod.eq_ignore_ascii_case("POSIX") {
+        return None;
+    }
+    Some(no_mod.replace('_', "-"))
+}
+
+fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
+    let core = v
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .split(['-', '+'])
+        .next()?;
+    let mut parts = core.split('.');
+    let maj = parts.next()?.parse::<u64>().ok()?;
+    let min = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    let pat = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    Some((maj, min, pat))
+}
+
+fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_semver(current), parse_semver(latest)) {
+        (Some(c), Some(l)) => l > c,
+        _ => false,
+    }
+}
+
+fn detect_system_color_scheme() -> String {
+    #[cfg(not(target_os = "linux"))]
+    {
+        "unknown".into()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(out) = Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.portal.Desktop",
+                "--object-path",
+                "/org/freedesktop/portal/desktop",
+                "--method",
+                "org.freedesktop.portal.Settings.Read",
+                "org.freedesktop.appearance",
+                "color-scheme",
+            ])
+            .output()
+        {
+            if out.status.success() {
+                if let Some(scheme) = parse_portal_color_scheme(&String::from_utf8_lossy(&out.stdout))
+                {
+                    return scheme.into();
+                }
+            }
+        }
+        if let Some(val) = read_gsetting("org.gnome.desktop.interface", "color-scheme") {
+            let low = val.to_ascii_lowercase();
+            if low.contains("dark") {
+                return "dark".into();
+            }
+            if low.contains("light") {
+                return "light".into();
+            }
+        }
+        if let Ok(kde) = fs::read_to_string(home_dir().join(".config/kdeglobals")) {
+            if let Some(scheme) = parse_kdeglobals_color_scheme(&kde) {
+                return scheme.into();
+            }
+        }
+        if let Some(gtk_theme) = read_gsetting("org.gnome.desktop.interface", "gtk-theme") {
+            if gtk_theme.to_ascii_lowercase().contains("dark") {
+                return "dark".into();
+            }
+        }
+        "unknown".into()
+    }
+}
+
+fn detect_system_locale() -> Option<String> {
+    for var in ["LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"] {
+        if let Ok(val) = std::env::var(var) {
+            if let Some(loc) = parse_posix_locale(&val) {
+                return Some(loc);
+            }
+        }
+    }
+    None
+}
+
 fn detect_window_controls_theme() -> WindowControlsTheme {
     #[cfg(not(target_os = "linux"))]
     {
@@ -1382,12 +1582,18 @@ fn detect_window_controls_theme() -> WindowControlsTheme {
             theme_name: None,
             dots: None,
             assets: None,
+            assets_for_dark: None,
         }
     }
     #[cfg(target_os = "linux")]
     {
         let (side, buttons) = read_gsetting("org.gnome.desktop.wm.preferences", "button-layout")
             .map(|v| parse_button_layout(&v))
+            .or_else(|| {
+                fs::read_to_string(home_dir().join(".config/kwinrc"))
+                    .ok()
+                    .and_then(|c| parse_kwin_button_layout(&c))
+            })
             .unwrap_or_else(|| {
                 (
                     "right".into(),
@@ -1426,6 +1632,12 @@ fn detect_window_controls_theme() -> WindowControlsTheme {
             if let Some((css, base_dir)) = load_css_with_imports(&cand) {
                 let (assets, dots) = parse_css_window_controls(&css, &base_dir);
                 if let Some(assets) = assets {
+                    let sys_dark = detect_system_color_scheme() == "dark";
+                    let name_dark = theme_name
+                        .as_deref()
+                        .map(|n| n.to_ascii_lowercase().contains("dark"))
+                        .unwrap_or(false);
+                    let path_dark = cand.to_string_lossy().to_ascii_lowercase().contains("dark");
                     return WindowControlsTheme {
                         style: "assets".into(),
                         side,
@@ -1433,6 +1645,7 @@ fn detect_window_controls_theme() -> WindowControlsTheme {
                         theme_name,
                         dots: None,
                         assets: Some(assets),
+                        assets_for_dark: Some(sys_dark || name_dark || path_dark),
                     };
                 }
                 if let Some(dots) = dots {
@@ -1443,6 +1656,7 @@ fn detect_window_controls_theme() -> WindowControlsTheme {
                         theme_name,
                         dots: Some(dots),
                         assets: None,
+                        assets_for_dark: None,
                     };
                 }
             }
@@ -1455,6 +1669,7 @@ fn detect_window_controls_theme() -> WindowControlsTheme {
             theme_name,
             dots: None,
             assets: None,
+            assets_for_dark: None,
         }
     }
 }
@@ -1462,6 +1677,78 @@ fn detect_window_controls_theme() -> WindowControlsTheme {
 #[tauri::command]
 pub fn get_window_controls_theme() -> WindowControlsTheme {
     detect_window_controls_theme()
+}
+
+#[tauri::command]
+pub async fn get_system_preferences() -> Result<SystemPreferences, String> {
+    tauri::async_runtime::spawn_blocking(|| SystemPreferences {
+        color_scheme: detect_system_color_scheme(),
+        locale: detect_system_locale(),
+        is_flatpak: is_flatpak(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn check_for_updates(force: bool) -> Result<UpdateInfo, String> {
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let fallback_url = "https://github.com/andremporto/cascade-files/releases/latest".to_string();
+    if is_flatpak() && !force {
+        return Ok(UpdateInfo {
+            current_version: current_version.clone(),
+            latest_version: current_version,
+            has_update: false,
+            release_url: fallback_url,
+            release_notes: None,
+            skipped_flatpak: true,
+        });
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = Command::new("curl")
+            .args([
+                "-fsSL",
+                "--max-time",
+                "6",
+                "-H",
+                "Accept: application/vnd.github+json",
+                "-H",
+                "User-Agent: cascade-files",
+                "https://api.github.com/repos/andremporto/cascade-files/releases/latest",
+            ])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err("Falha ao consultar GitHub Releases".into());
+        }
+        let json: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+        let tag = json
+            .get("tag_name")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "Release sem tag_name".to_string())?;
+        let latest_version = tag.trim_start_matches(['v', 'V']).to_string();
+        let release_url = json
+            .get("html_url")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .unwrap_or(fallback_url);
+        let release_notes = json
+            .get("body")
+            .and_then(|v| v.as_str())
+            .map(|s| s.chars().take(400).collect());
+        let has_update = is_newer_version(&current_version, &latest_version);
+        Ok(UpdateInfo {
+            current_version,
+            latest_version,
+            has_update,
+            release_url,
+            release_notes,
+            skipped_flatpak: false,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn config_file(name: &str) -> PathBuf {
@@ -2531,5 +2818,40 @@ mod tests {
         assert!(!d.join("drop_me").exists());
         assert!(!d.join("junk.tmp").exists());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn parses_portal_and_kde_color_schemes() {
+        assert_eq!(parse_portal_color_scheme("(<uint32 1>,)"), Some("dark"));
+        assert_eq!(parse_portal_color_scheme("(<uint32 2>,)"), Some("light"));
+        assert_eq!(parse_portal_color_scheme("(<uint32 0>,)"), None);
+
+        let kde_dark = "[General]\nColorScheme=BreezeDark\n";
+        assert_eq!(parse_kdeglobals_color_scheme(kde_dark), Some("dark"));
+        let kde_light = "[KDE]\nLookAndFeelPackage=org.kde.breeze.desktop\n";
+        assert_eq!(parse_kdeglobals_color_scheme(kde_light), Some("light"));
+    }
+
+    #[test]
+    fn parses_kwin_button_layout_and_posix_locale() {
+        let kwin = "[org.kde.kdecoration2]\nButtonsOnLeft=XIA\nButtonsOnRight=\n";
+        assert_eq!(
+            parse_kwin_button_layout(kwin),
+            Some((
+                "left".into(),
+                vec!["close".into(), "minimize".into(), "maximize".into()]
+            ))
+        );
+        assert_eq!(parse_posix_locale("pt_BR.UTF-8"), Some("pt-BR".into()));
+        assert_eq!(parse_posix_locale("en_US.UTF-8:en"), Some("en-US".into()));
+        assert_eq!(parse_posix_locale("C.UTF-8"), None);
+    }
+
+    #[test]
+    fn compares_semver_versions() {
+        assert!(is_newer_version("0.1.1", "0.2.0"));
+        assert!(is_newer_version("0.2.0", "v0.2.1"));
+        assert!(!is_newer_version("0.2.0", "0.2.0"));
+        assert!(!is_newer_version("0.2.0", "0.1.9"));
     }
 }

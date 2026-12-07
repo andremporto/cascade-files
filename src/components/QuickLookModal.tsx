@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, getAssetUrl } from "../api/tauri";
+import { useI18n } from "../i18n";
 import { DocBlocksView } from "./DocBlocksView";
 import type { FilePreview } from "../types/files";
 import { formatBytes, formatDate } from "../utils/format";
@@ -29,6 +30,7 @@ export function QuickLookModal({
   onOpen,
   onOpenWith,
 }: Props) {
+  const { lang, t, formatFileKind } = useI18n();
   const [zoomScale, setZoomScale] = useState<number | null>(null);
   const [pdfPage, setPdfPage] = useState(1);
   const [pdfImgPath, setPdfImgPath] = useState<string | null>(null);
@@ -105,10 +107,12 @@ export function QuickLookModal({
   }, [zoomable]);
 
   const meta = [
-    e.kind,
-    e.isDir ? `${preview.childCount ?? 0} itens` : formatBytes(e.size),
+    formatFileKind(e),
+    e.isDir
+      ? `${preview.childCount ?? 0} ${preview.childCount === 1 ? t("itemOne") : t("itemMany")}`
+      : formatBytes(e.size, lang),
     preview.imageWidth ? `${preview.imageWidth} × ${preview.imageHeight} px` : null,
-    formatDate(e.modified),
+    formatDate(e.modified, lang, t("today"), t("yesterday")),
   ]
     .filter(Boolean)
     .join(" • ");
@@ -126,7 +130,7 @@ export function QuickLookModal({
               <div className="ql-pdf-pager">
                 <button
                   className="icon-btn sm"
-                  title="Página anterior (PageUp)"
+                  title={t("prevPageTitle")}
                   disabled={pdfPage <= 1}
                   onClick={() => setPdfPage((p) => Math.max(1, p - 1))}
                 >
@@ -137,7 +141,7 @@ export function QuickLookModal({
                 </span>
                 <button
                   className="icon-btn sm"
-                  title="Próxima página (PageDown)"
+                  title={t("nextPageTitle")}
                   disabled={pdfPage >= pageCount}
                   onClick={() => setPdfPage((p) => Math.min(pageCount, p + 1))}
                 >
@@ -149,7 +153,7 @@ export function QuickLookModal({
               <div className="ql-zoom">
                 <button
                   className="icon-btn sm"
-                  title="Diminuir zoom (-)"
+                  title={t("zoomOutTitle")}
                   onClick={() =>
                     setZoomScale((s) => Math.max(0.5, Number(((s ?? 1) - 0.25).toFixed(2))))
                   }
@@ -158,14 +162,14 @@ export function QuickLookModal({
                 </button>
                 <button
                   className="ql-zoom-label"
-                  title="Alternar Ajustar / 100% (0)"
+                  title={t("zoomFitToggleTitle")}
                   onClick={() => setZoomScale((s) => (s == null ? 1 : null))}
                 >
-                  {zoomScale == null ? "Ajustar" : `${Math.round(zoomScale * 100)}%`}
+                  {zoomScale == null ? t("fitLabel") : `${Math.round(zoomScale * 100)}%`}
                 </button>
                 <button
                   className="icon-btn sm"
-                  title="Aumentar zoom (+)"
+                  title={t("zoomInTitle")}
                   onClick={() =>
                     setZoomScale((s) => Math.min(4, Number(((s ?? 1) + 0.25).toFixed(2))))
                   }
@@ -175,24 +179,24 @@ export function QuickLookModal({
               </div>
             )}
             <button className="btn" onClick={onOpen}>
-              Abrir
+              {t("open")}
             </button>
             <button className="btn" onClick={onOpenWith}>
-              Abrir com…
+              {t("openWith")}
             </button>
-            <button className="icon-btn" onClick={onClose} title="Fechar (Esc)">
+            <button className="icon-btn" onClick={onClose} title={t("closeEscTitle")}>
               <X size={16} />
             </button>
           </div>
         </div>
         <div className={"ql-content" + (zoomScale != null ? " zoomed" : "")}>
           {canPrev && (
-            <button className="ql-nav left" onClick={onPrev} title="Anterior (← / ↑)">
+            <button className="ql-nav left" onClick={onPrev} title={t("prevQuickLook")}>
               <ChevronLeft size={22} />
             </button>
           )}
           {canNext && (
-            <button className="ql-nav right" onClick={onNext} title="Próximo (→ / ↓)">
+            <button className="ql-nav right" onClick={onNext} title={t("nextQuickLook")}>
               <ChevronRight size={22} />
             </button>
           )}
@@ -201,7 +205,7 @@ export function QuickLookModal({
               <div className="ql-doc-sheet">
                 <DocBlocksView blocks={preview.docBlocks} />
                 {preview.docTruncated && (
-                  <div className="ql-trunc">… documento truncado na pré-visualização</div>
+                  <div className="ql-trunc">{t("docTruncated")}</div>
                 )}
               </div>
             </div>
@@ -213,7 +217,7 @@ export function QuickLookModal({
                   {line}
                 </div>
               ))}
-              {preview.textTruncated && <div className="ql-trunc">… arquivo truncado</div>}
+              {preview.textTruncated && <div className="ql-trunc">{t("fileTruncated")}</div>}
             </pre>
           ) : (
             <div className="ql-stage">
@@ -235,7 +239,7 @@ export function QuickLookModal({
                 pdfImgPath ? (
                   <img
                     src={getAssetUrl(pdfImgPath, ver)}
-                    alt={`${e.name} — página ${pdfPage}`}
+                    alt={t("pdfPageAlt", { name: e.name, page: pdfPage })}
                     className={
                       "ql-pdf-page" +
                       (zoomScale != null ? " zoom" : "") +
@@ -250,7 +254,7 @@ export function QuickLookModal({
                   />
                 ) : (
                   <div className="ql-loading">
-                    {pdfError ? "Não foi possível renderizar este PDF." : "Renderizando PDF…"}
+                    {pdfError ? t("pdfRenderError") : t("pdfRendering")}
                   </div>
                 )
               ) : e.category === "video" ? (
@@ -274,7 +278,7 @@ export function QuickLookModal({
           )}
         </div>
         <div className="ql-foot">
-          ← → ou ↑ ↓ para navegar • + / - zoom • PageUp / PageDown páginas do PDF • Espaço ou Esc para fechar
+          {t("quickLookFooter")}
         </div>
       </div>
     </div>

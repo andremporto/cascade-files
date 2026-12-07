@@ -1,5 +1,6 @@
 import { HardDrive, Network, PieChart, Pin, Plus, Sparkles, X, Eject } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useI18n } from "../i18n";
 import type { DriveInfo, NetworkMount, SidebarPlace, TagDef } from "../types/files";
 import { formatBytes } from "../utils/format";
 import { PlaceIcon } from "./FileIcon";
@@ -28,6 +29,7 @@ interface Props {
 }
 
 export function Sidebar(p: Props) {
+  const { lang, t, placeLabel, tagLabel } = useI18n();
   const [dropId, setDropId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -94,28 +96,28 @@ export function Sidebar(p: Props) {
   return (
     <aside className="sidebar">
       <div className="side-section">
-        <div className="side-title">Sistema</div>
+        <div className="side-title">{t("sideSystem")}</div>
         {item(
           "sys-storage",
           "cascade://storage",
           <PieChart size={15} strokeWidth={1.8} />,
-          "Armazenamento",
+          t("storage"),
         )}
         {item(
           "sys-cleaner",
           "cascade://cleaner",
           <Sparkles size={15} strokeWidth={1.8} />,
-          "Limpeza",
+          t("cleaner"),
         )}
       </div>
       <div className="side-section">
-        <div className="side-title">Locais</div>
+        <div className="side-title">{t("sidePlaces")}</div>
         {p.places.map((pl) =>
           item(
             pl.id,
             pl.path,
             <PlaceIcon name={pl.icon} />,
-            pl.name,
+            placeLabel(pl.id, pl.name),
             undefined,
             dropProps(
               pl.id,
@@ -133,9 +135,9 @@ export function Sidebar(p: Props) {
         className={"side-section" + (dropId === "pinned-zone" ? " drop-target" : "")}
         {...dropProps("pinned-zone", () => p.onDropToPin())}
       >
-        <div className="side-title">Fixados</div>
+        <div className="side-title">{t("sidePinned")}</div>
         {p.pinned.length === 0 && (
-          <div className="side-empty">Arraste ou fixe pastas aqui</div>
+          <div className="side-empty">{t("sidePinnedEmpty")}</div>
         )}
         {p.pinned.map((path) => {
           const fcol = p.folderColors[path];
@@ -146,7 +148,7 @@ export function Sidebar(p: Props) {
             path.split("/").pop() || path,
             <button
               className="side-x"
-              title="Desafixar"
+              title={t("unpin")}
               onClick={(e) => {
                 e.stopPropagation();
                 p.onUnpin(path);
@@ -160,7 +162,7 @@ export function Sidebar(p: Props) {
       </div>
 
       <div className="side-section">
-        <div className="side-title">Discos</div>
+        <div className="side-title">{t("sideDrives")}</div>
         {p.drives.map((d) => {
           const pct = d.totalBytes ? Math.min(100, (d.usedBytes / d.totalBytes) * 100) : 0;
           const key = "drv" + d.mountPoint;
@@ -173,7 +175,11 @@ export function Sidebar(p: Props) {
                 (dropId === key ? " drop-target" : "")
               }
               onClick={() => p.onNavigate(d.mountPoint)}
-              title={`${d.device} • ${formatBytes(d.availBytes)} livres de ${formatBytes(d.totalBytes)}`}
+              title={t("driveTooltip", {
+                device: d.device,
+                avail: formatBytes(d.availBytes, lang),
+                total: formatBytes(d.totalBytes, lang),
+              })}
               {...dropProps(key, (copy, dt) => p.onDropOnPath(d.mountPoint, copy, dt))}
             >
               <HardDrive size={15} strokeWidth={1.8} />
@@ -186,7 +192,7 @@ export function Sidebar(p: Props) {
               {d.removable && (
                 <button
                   className="side-x always"
-                  title="Ejetar"
+                  title={t("eject")}
                   onClick={(e) => {
                     e.stopPropagation();
                     p.onEject(d.mountPoint);
@@ -201,9 +207,9 @@ export function Sidebar(p: Props) {
       </div>
 
       <div className="side-section">
-        <div className="side-title">Rede</div>
+        <div className="side-title">{t("sideNetwork")}</div>
         {p.network.length === 0 && (
-          <div className="side-empty">Nenhum compartilhamento montado</div>
+          <div className="side-empty">{t("sideNetworkEmpty")}</div>
         )}
         {p.network.map((n) =>
           item(
@@ -219,11 +225,11 @@ export function Sidebar(p: Props) {
 
       <div className="side-section">
         <div className="side-title-row">
-          <div className="side-title">Tags</div>
+          <div className="side-title">{t("sideTags")}</div>
           <button
             type="button"
             className="side-add"
-            title="Nova tag"
+            title={t("newTag")}
             onClick={p.onNewTag}
           >
             <Plus size={12} />
@@ -234,6 +240,7 @@ export function Sidebar(p: Props) {
           const tagPath = `cascade://tag/${tag.id}`;
           const count = p.tagCounts[tag.id] ?? 0;
           const custom = !DEFAULT_TAG_IDS.has(tag.id);
+          const label = tagLabel(tag);
           return (
             <div
               key={tag.id}
@@ -243,17 +250,17 @@ export function Sidebar(p: Props) {
                 (dropId === key ? " drop-target" : "")
               }
               onClick={() => p.onSelectTag(tag.id)}
-              title={`Tag: ${tag.name}`}
+              title={`${t("tagFallback")}: ${label}`}
               {...dropProps(key, () => p.onDropToTag(tag.id))}
             >
               <span className="side-tag-dot" style={{ background: tag.color }} />
-              <span className="side-label">{tag.name}</span>
+              <span className="side-label">{label}</span>
               {count > 0 && <span className="badge">{count}</span>}
               {custom && (
                 <button
                   type="button"
                   className="side-x"
-                  title="Remover tag"
+                  title={t("removeTag")}
                   onClick={(e) => {
                     e.stopPropagation();
                     p.onDeleteTag(tag.id);

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAssetUrl } from "../api/tauri";
+import { useI18n } from "../i18n";
 import { DocBlocksView } from "./DocBlocksView";
 import { FileIcon } from "./FileIcon";
 import type { FilePreview, TagDef } from "../types/files";
@@ -72,6 +73,7 @@ export function PreviewPanel({
   onRestore,
   onDeletePermanently,
 }: Props) {
+  const { lang, t, tagLabel, formatFileKind } = useI18n();
   const [width, setWidth] = useState<number>(() => {
     const n = Number(localStorage.getItem("cascade-preview-width"));
     return Number.isFinite(n) && n >= 240 && n <= 720 ? n : 300;
@@ -104,7 +106,7 @@ export function PreviewPanel({
     <aside className="preview" style={{ width }}>
       <div
         className="preview-resizer"
-        title="Arraste para redimensionar (duplo clique reseta)"
+        title={t("resizePreviewTitle")}
         onPointerDown={(e) => {
           e.stopPropagation();
           startResize(e.clientX);
@@ -112,17 +114,17 @@ export function PreviewPanel({
         onDoubleClick={() => setWidth(300)}
       />
       <div className="preview-head">
-        <span>Pré-visualização</span>
+        <span>{t("previewTitle")}</span>
         <div>
           <button
             className="icon-btn sm"
             onClick={onQuickLook}
-            title="Quick Look (Espaço)"
+            title={t("quickLookSpace")}
             disabled={!preview || selectedCount > 1}
           >
             <Maximize2 size={13} />
           </button>
-          <button className="icon-btn sm" onClick={onClose} title="Fechar painel">
+          <button className="icon-btn sm" onClick={onClose} title={t("closePanel")}>
             <X size={14} />
           </button>
         </div>
@@ -133,25 +135,25 @@ export function PreviewPanel({
           <div className="preview-body">
             <div className="multi-summary">
               <Files size={56} strokeWidth={1.3} />
-              <strong>{selectedCount} itens selecionados</strong>
-              <span>{formatBytes(selectedTotalBytes)}</span>
+              <strong>{t("itemsSelectedCount", { count: selectedCount })}</strong>
+              <span>{formatBytes(selectedTotalBytes, lang)}</span>
             </div>
           </div>
           <div className="preview-actions">
             {inTrash ? (
               <>
                 <button className="btn primary" onClick={onRestore}>
-                  <RotateCcw size={14} /> Restaurar
+                  <RotateCcw size={14} /> {t("restoreAction")}
                 </button>
                 <button className="btn danger" onClick={onDeletePermanently}>
-                  <Trash2 size={14} /> Excluir
+                  <Trash2 size={14} /> {t("deleteAction")}
                 </button>
               </>
             ) : (
               <>
-                <button className="btn" onClick={onCopy}>Copiar</button>
-                <button className="btn" onClick={onCut}>Recortar</button>
-                <button className="btn danger" onClick={onTrash} title="Mover para a Lixeira">
+                <button className="btn" onClick={onCopy}>{t("copy")}</button>
+                <button className="btn" onClick={onCut}>{t("cut")}</button>
+                <button className="btn danger" onClick={onTrash} title={t("moveToTrashTitle")}>
                   <Trash2 size={14} />
                 </button>
               </>
@@ -159,7 +161,7 @@ export function PreviewPanel({
           </div>
         </>
       ) : !preview ? (
-        <div className="preview-empty">Selecione um item para visualizar</div>
+        <div className="preview-empty">{t("selectItemToPreview")}</div>
       ) : (
         <>
           <div className="preview-body">
@@ -178,8 +180,8 @@ export function PreviewPanel({
                     <div className="preview-compact-meta">
                       <div className="preview-name compact">{preview.entry.name}</div>
                       <div className="preview-compact-sub">
-                        {preview.entry.kind}
-                        {!preview.entry.isDir ? ` • ${formatBytes(preview.entry.size)}` : ""}
+                        {formatFileKind(preview.entry)}
+                        {!preview.entry.isDir ? ` • ${formatBytes(preview.entry.size, lang)}` : ""}
                       </div>
                     </div>
                   </div>
@@ -215,7 +217,7 @@ export function PreviewPanel({
                           onClick={onQuickLook}
                         />
                         <button type="button" className="btn sm" onClick={onOpen}>
-                          <ExternalLink size={13} /> Abrir no player
+                          <ExternalLink size={13} /> {t("openInPlayer")}
                         </button>
                       </div>
                     ) : (
@@ -269,7 +271,7 @@ export function PreviewPanel({
                         fill="currentColor"
                         strokeWidth={1}
                       />
-                      <span>{preview.childCount ?? 0} itens</span>
+                      <span>{preview.childCount ?? 0} {preview.childCount === 1 ? t("itemOne") : t("itemMany")}</span>
                     </div>
                   )}
                   {preview.textContent != null && (
@@ -292,43 +294,43 @@ export function PreviewPanel({
               );
             })()}
             <div className="details">
-              <div className="details-title">Detalhes</div>
+              <div className="details-title">{t("detailsTitle")}</div>
               <dl>
-                <dt>Tipo</dt>
-                <dd>{preview.entry.kind}</dd>
+                <dt>{t("detailKind")}</dt>
+                <dd>{formatFileKind(preview.entry)}</dd>
                 {!preview.entry.isDir && (
                   <>
-                    <dt>Tamanho</dt>
-                    <dd>{formatBytes(preview.entry.size)}</dd>
+                    <dt>{t("detailSize")}</dt>
+                    <dd>{formatBytes(preview.entry.size, lang)}</dd>
                   </>
                 )}
                 {preview.pdfPageCount != null && (
                   <>
-                    <dt>Páginas</dt>
+                    <dt>{t("detailPages")}</dt>
                     <dd>{preview.pdfPageCount}</dd>
                   </>
                 )}
                 {preview.imageWidth && (
                   <>
-                    <dt>Dimensões</dt>
+                    <dt>{t("detailDimensions")}</dt>
                     <dd>
                       {preview.imageWidth} × {preview.imageHeight} px
                     </dd>
                   </>
                 )}
-                <dt>Formato</dt>
+                <dt>{t("detailFormat")}</dt>
                 <dd>{preview.mimeGuess}</dd>
-                <dt>Modificado</dt>
-                <dd>{formatDate(preview.entry.modified)}</dd>
+                <dt>{t("detailModified")}</dt>
+                <dd>{formatDate(preview.entry.modified, lang, t("today"), t("yesterday"))}</dd>
               </dl>
             </div>
             {!inTrash && allTags.length > 0 && (
               <div className="details preview-tags">
-                <div className="details-title">Tags</div>
+                <div className="details-title">{t("sideTags")}</div>
                 {entryTagIds.length > 0 && (
                   <div className="preview-tag-chips">
                     {entryTagIds.map((tid) => {
-                      const tag = allTags.find((t) => t.id === tid);
+                      const tag = allTags.find((x) => x.id === tid);
                       if (!tag) return null;
                       return (
                         <button
@@ -336,10 +338,10 @@ export function PreviewPanel({
                           type="button"
                           className="preview-tag-chip"
                           onClick={() => onToggleTag(tid)}
-                          title="Clique para remover tag"
+                          title={t("clickToRemoveTag")}
                         >
                           <span className="tag-dot" style={{ background: tag.color }} />
-                          <span>{tag.name}</span>
+                          <span>{tagLabel(tag)}</span>
                           <X size={11} />
                         </button>
                       );
@@ -349,6 +351,7 @@ export function PreviewPanel({
                 <div className="ctx-swatches">
                   {allTags.map((tag) => {
                     const active = entryTagIds.includes(tag.id);
+                    const name = tagLabel(tag);
                     return (
                       <button
                         key={tag.id}
@@ -356,7 +359,9 @@ export function PreviewPanel({
                         className={"ctx-swatch" + (active ? " active" : "")}
                         style={{ background: tag.color }}
                         title={
-                          active ? `Remover tag ${tag.name}` : `Adicionar tag ${tag.name}`
+                          active
+                            ? t("removeTagNamed", { name })
+                            : t("addTagNamed", { name })
                         }
                         onClick={() => onToggleTag(tag.id)}
                       />
@@ -373,28 +378,28 @@ export function PreviewPanel({
                 className="gallery-qa-btn"
                 disabled={!canRotate || rotating}
                 onClick={onRotateLeft}
-                title="Girar 90° para a esquerda"
+                title={t("rotateLeftTitle")}
               >
                 <RotateCcw size={16} />
-                <span>{rotating ? "Girando…" : "Girar"}</span>
+                <span>{rotating ? t("rotating") : t("rotate")}</span>
               </button>
               <button
                 type="button"
                 className="gallery-qa-btn"
                 onClick={onOpen}
-                title="Abrir no aplicativo padrão"
+                title={t("openDefaultAppTitle")}
               >
                 <ExternalLink size={16} />
-                <span>Abrir</span>
+                <span>{t("open")}</span>
               </button>
               <button
                 type="button"
                 className="gallery-qa-btn"
                 onClick={(ev) => onMoreActions?.(ev)}
-                title="Mais ações"
+                title={t("moreActions")}
               >
                 <MoreHorizontal size={16} />
-                <span>Mais…</span>
+                <span>{t("moreDots")}</span>
               </button>
             </div>
           ) : (
@@ -402,25 +407,25 @@ export function PreviewPanel({
               {inTrash ? (
                 <>
                   <button className="btn primary" onClick={onRestore}>
-                    <RotateCcw size={14} /> Restaurar
+                    <RotateCcw size={14} /> {t("restoreAction")}
                   </button>
                   <button className="btn danger" onClick={onDeletePermanently}>
-                    <Trash2 size={14} /> Excluir
+                    <Trash2 size={14} /> {t("deleteAction")}
                   </button>
                 </>
               ) : (
                 <>
                   <button className="btn primary" onClick={onOpen}>
-                    Abrir
+                    {t("open")}
                   </button>
                   <button className="btn" onClick={onOpenWith}>
-                    Abrir com…
+                    {t("openWith")}
                   </button>
                   {preview.entry.isDir && (
                     <button
                       className="btn icon-only"
                       onClick={onTogglePin}
-                      title={pinned ? "Desafixar" : "Fixar"}
+                      title={pinned ? t("unpin") : t("pin")}
                     >
                       {pinned ? <PinOff size={14} /> : <Pin size={14} />}
                     </button>

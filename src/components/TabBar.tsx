@@ -2,13 +2,21 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Folder, Minus, Plus, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "../api/tauri";
-import type { TabState, TagDef, WindowControlKind, WindowControlsTheme } from "../types/files";
+import { useI18n, type I18nApi } from "../i18n";
+import type {
+  ResolvedTheme,
+  TabState,
+  TagDef,
+  WindowControlKind,
+  WindowControlsTheme,
+} from "../types/files";
 
 interface Props {
   tabs: TabState[];
   activeTabId: string;
   home: string;
   tags?: TagDef[];
+  resolvedTheme: ResolvedTheme;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onNew: () => void;
@@ -23,6 +31,7 @@ const DEFAULT_CONTROLS_THEME: WindowControlsTheme = {
   themeName: null,
   dots: null,
   assets: null,
+  assetsForDark: null,
 };
 
 function pathForTab(tab: TabState, home: string): string {
@@ -30,17 +39,23 @@ function pathForTab(tab: TabState, home: string): string {
   return col?.path ?? home;
 }
 
-function labelForTab(tab: TabState, home: string, tags?: TagDef[]): string {
+function labelForTab(
+  tab: TabState,
+  home: string,
+  i18n: I18nApi,
+  tags?: TagDef[],
+): string {
   const path = pathForTab(tab, home);
-  if (path === "cascade://recent") return "Recentes";
-  if (path === "cascade://trash") return "Lixeira";
-  if (path === "cascade://storage") return "Armazenamento";
-  if (path === "cascade://cleaner") return "Limpeza";
+  if (path === "cascade://recent") return i18n.t("placeRecent");
+  if (path === "cascade://trash") return i18n.t("placeTrash");
+  if (path === "cascade://storage") return i18n.t("storage");
+  if (path === "cascade://cleaner") return i18n.t("cleaner");
   if (path.startsWith("cascade://tag/")) {
     const id = path.slice("cascade://tag/".length);
-    return tags?.find((t) => t.id === id)?.name ?? "Tag";
+    const found = tags?.find((t) => t.id === id);
+    return found ? i18n.tagLabel(found) : i18n.t("tagFallback");
   }
-  if (path === home) return "Pasta pessoal";
+  if (path === home) return i18n.t("placeHome");
   if (path === "/") return "/";
   return path.split("/").filter(Boolean).pop() ?? path;
 }
@@ -50,12 +65,15 @@ export function TabBar({
   activeTabId,
   home,
   tags,
+  resolvedTheme,
   onSelect,
   onClose,
   onNew,
   onReorder,
   onDropOnPath,
 }: Props) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const [maximized, setMaximized] = useState(false);
   const [controlsTheme, setControlsTheme] = useState<WindowControlsTheme>(DEFAULT_CONTROLS_THEME);
   const [windowFocused, setWindowFocused] = useState(() =>
@@ -181,9 +199,16 @@ export function TabBar({
     }
   };
 
+  const effectiveStyle =
+    controlsTheme.style === "assets" &&
+    controlsTheme.assetsForDark != null &&
+    controlsTheme.assetsForDark !== (resolvedTheme === "dark")
+      ? "default"
+      : controlsTheme.style;
+
   const renderWindowButton = (kind: WindowControlKind) => {
-    const isDots = controlsTheme.style === "dots";
-    const isAssets = controlsTheme.style === "assets";
+    const isDots = effectiveStyle === "dots";
+    const isAssets = effectiveStyle === "assets";
     const assetSet = isAssets ? controlsTheme.assets?.[kind] : undefined;
     const btnStyle: CSSProperties | undefined = assetSet
       ? ({
@@ -202,8 +227,8 @@ export function TabBar({
           className="win-btn win-btn-min"
           style={btnStyle}
           onClick={handleMinimize}
-          title="Minimizar"
-          aria-label="Minimizar janela"
+          title={t("minimize")}
+          aria-label={t("minimizeWindow")}
         >
           {!isAssets && <Minus size={isDots ? 10 : 13} strokeWidth={isDots ? 2.4 : 1.85} />}
         </button>
@@ -217,8 +242,8 @@ export function TabBar({
           className="win-btn win-btn-max"
           style={btnStyle}
           onClick={() => void handleToggleMaximize()}
-          title={maximized ? "Restaurar" : "Maximizar"}
-          aria-label={maximized ? "Restaurar janela" : "Maximizar janela"}
+          title={maximized ? t("restore") : t("maximize")}
+          aria-label={maximized ? t("restoreWindow") : t("maximizeWindow")}
         >
           {!isAssets &&
             (maximized ? (
@@ -236,8 +261,8 @@ export function TabBar({
         className="win-btn win-btn-close"
         style={btnStyle}
         onClick={handleCloseWindow}
-        title="Fechar"
-        aria-label="Fechar janela"
+        title={t("close")}
+        aria-label={t("closeWindow")}
       >
         {!isAssets && <X size={isDots ? 10 : 13} strokeWidth={isDots ? 2.4 : 1.85} />}
       </button>
@@ -246,15 +271,15 @@ export function TabBar({
 
   const renderWindowControls = () => {
     const styleCls =
-      controlsTheme.style === "dots"
+      effectiveStyle === "dots"
         ? " win-controls-dots"
-        : controlsTheme.style === "assets"
+        : effectiveStyle === "assets"
           ? " win-controls-assets"
           : "";
     const sideCls = controlsTheme.side === "left" ? " side-left" : "";
     const focusCls = !windowFocused ? " unfocused" : "";
     const containerStyle: CSSProperties | undefined =
-      controlsTheme.style === "dots" && controlsTheme.dots
+      effectiveStyle === "dots" && controlsTheme.dots
         ? ({
             "--wc-min": controlsTheme.dots.minimize,
             "--wc-max": controlsTheme.dots.maximize,
@@ -276,7 +301,7 @@ export function TabBar({
       <div className="tabs-scroll" role="tablist">
         {tabs.map((t) => {
           const active = t.id === activeTabId;
-          const label = labelForTab(t, home, tags);
+          const label = labelForTab(t, home, i18n, tags);
           const hintPos = tabDropHint?.id === t.id ? tabDropHint.pos : null;
           return (
             <div
@@ -380,7 +405,7 @@ export function TabBar({
                 <button
                   type="button"
                   className="tab-close"
-                  title="Fechar aba (Ctrl+W)"
+                  title={i18n.t("closeTab")}
                   onClick={(e) => {
                     e.stopPropagation();
                     onClose(t.id);
@@ -392,7 +417,7 @@ export function TabBar({
             </div>
           );
         })}
-        <button type="button" className="tab-add" onClick={onNew} title="Nova aba (Ctrl+T)">
+        <button type="button" className="tab-add" onClick={onNew} title={i18n.t("newTab")}>
           <Plus size={14} />
         </button>
       </div>

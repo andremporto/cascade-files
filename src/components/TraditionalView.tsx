@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
+import { useI18n } from "../i18n";
 import type {
   ColumnData,
   FileEntry,
@@ -33,14 +34,14 @@ interface Props {
   onDropOnPath: (destPath: string, copy: boolean, dt?: DataTransfer) => void;
 }
 
-const HEADERS: [SortKey, string][] = [
-  ["name", "Nome"],
-  ["size", "Tamanho"],
-  ["kind", "Tipo"],
-  ["modified", "Modificado"],
-];
-
 export function TraditionalView(p: Props) {
+  const { lang, t, tagLabel, formatFileKind } = useI18n();
+  const headers: [SortKey, string][] = [
+    ["name", t("colName")],
+    ["size", t("colSize")],
+    ["kind", t("colKind")],
+    ["modified", t("colModified")],
+  ];
   const root = useRef<HTMLDivElement>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const isVirtualCol = p.column.path.startsWith("cascade://");
@@ -142,7 +143,7 @@ export function TraditionalView(p: Props) {
     >
       {p.mode === "list" && (
         <div className="list-header">
-          {HEADERS.map(([key, label]) => (
+          {headers.map(([key, label]) => (
             <button key={key} onClick={() => p.onSort(key)}>
               {label}
               {p.sort.key === key &&
@@ -152,7 +153,7 @@ export function TraditionalView(p: Props) {
         </div>
       )}
       {p.entries.length === 0 && (
-        <div className="col-empty">{p.searching ? "Nada encontrado" : "Pasta vazia"}</div>
+        <div className="col-empty">{p.searching ? t("nothingFound") : t("emptyFolder")}</div>
       )}
       {p.mode === "list" ? (
         p.entries.map((e) => (
@@ -169,22 +170,22 @@ export function TraditionalView(p: Props) {
               {(p.tagAssignments[e.path]?.length ?? 0) > 0 && (
                 <span className="tag-dots">
                   {p.tagAssignments[e.path].slice(0, 3).map((tid) => {
-                    const t = p.tagsById[tid];
-                    return t ? (
+                    const tag = p.tagsById[tid];
+                    return tag ? (
                       <span
                         key={tid}
                         className="tag-dot"
-                        style={{ background: t.color }}
-                        title={t.name}
+                        style={{ background: tag.color }}
+                        title={tagLabel(tag)}
                       />
                     ) : null;
                   })}
                 </span>
               )}
             </span>
-            <span className="num">{e.isDir ? "—" : formatBytes(e.size)}</span>
-            <span className="dim">{e.kind}</span>
-            <span className="num">{formatDate(e.modified)}</span>
+            <span className="num">{e.isDir ? "—" : formatBytes(e.size, lang)}</span>
+            <span className="dim">{formatFileKind(e)}</span>
+            <span className="num">{formatDate(e.modified, lang, t("today"), t("yesterday"))}</span>
           </div>
         ))
       ) : (
@@ -204,13 +205,13 @@ export function TraditionalView(p: Props) {
               {(p.tagAssignments[e.path]?.length ?? 0) > 0 && (
                 <span className="tag-dots">
                   {p.tagAssignments[e.path].slice(0, 3).map((tid) => {
-                    const t = p.tagsById[tid];
-                    return t ? (
+                    const tag = p.tagsById[tid];
+                    return tag ? (
                       <span
                         key={tid}
                         className="tag-dot"
-                        style={{ background: t.color }}
-                        title={t.name}
+                        style={{ background: tag.color }}
+                        title={tagLabel(tag)}
                       />
                     ) : null;
                   })}

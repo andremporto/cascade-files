@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useI18n } from "../i18n";
 import type { CleanerCategory, CleanerResult } from "../types/files";
 import { formatBytes } from "../utils/format";
 
@@ -51,6 +52,7 @@ export function CleanerView({
   onScan,
   onClean,
 }: Props) {
+  const { lang, t, cleanerCategoryCopy } = useI18n();
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -85,6 +87,17 @@ export function CleanerView({
   const renderRow = (cat: CleanerCategory) => {
     const checked = selected.has(cat.id);
     const cleanedNow = lastResult?.cleanedIds.includes(cat.id) ?? false;
+    const copy = cleanerCategoryCopy(cat.id, cat.name, cat.description);
+    const numLocale =
+      lang === "pt-BR"
+        ? "pt-BR"
+        : lang === "es"
+          ? "es-ES"
+          : lang === "zh-CN"
+            ? "zh-CN"
+            : lang === "ru"
+              ? "ru-RU"
+              : "en-US";
     return (
       <label key={cat.id} className={"cleaner-row" + (checked ? " checked" : "")}>
         <input
@@ -99,24 +112,26 @@ export function CleanerView({
         </span>
         <div className="cleaner-row-info">
           <div className="cleaner-row-title">
-            <span>{cat.name}</span>
+            <span>{copy.name}</span>
             {cat.requiresRoot && (
               <span className="cleaner-badge-root">
-                <Lock size={10} /> Requer senha
+                <Lock size={10} /> {t("requiresPassword")}
               </span>
             )}
             {cleanedNow && (
               <span className="cleaner-badge-done">
-                <Check size={10} /> Limpo
+                <Check size={10} /> {t("cleanedBadge")}
               </span>
             )}
           </div>
           <div className="cleaner-row-desc">
-            {cat.description}
-            {cat.itemCount > 0 ? ` • ${cat.itemCount.toLocaleString("pt-BR")} itens` : ""}
+            {copy.description}
+            {cat.itemCount > 0
+              ? ` • ${t("cleanItemsCount", { count: cat.itemCount.toLocaleString(numLocale) })}`
+              : ""}
           </div>
         </div>
-        <span className="cleaner-row-size">{formatBytes(cat.bytes)}</span>
+        <span className="cleaner-row-size">{formatBytes(cat.bytes, lang)}</span>
       </label>
     );
   };
@@ -128,16 +143,13 @@ export function CleanerView({
           <div className={"cleaner-emblem" + (busy ? " spinning" : "")}>
             <Sparkles size={34} strokeWidth={1.6} />
           </div>
-          <h2>Limpeza do Sistema</h2>
-          <p className="cleaner-hero-desc">
-            Remove caches seguros, miniaturas e arquivos temporários sem tocar nos seus documentos ou
-            configurações.
-          </p>
+          <h2>{t("cleanerTitle")}</h2>
+          <p className="cleaner-hero-desc">{t("cleanerDesc")}</p>
 
           <div className="cleaner-total-box">
-            <span className="cleaner-total-label">Espaço selecionado para liberar</span>
+            <span className="cleaner-total-label">{t("selectedSpaceToFree")}</span>
             <strong className="cleaner-total-val">
-              {scanning ? "Analisando…" : formatBytes(selectedBytes)}
+              {scanning ? t("analyzing") : formatBytes(selectedBytes, lang)}
             </strong>
           </div>
 
@@ -148,16 +160,16 @@ export function CleanerView({
               disabled={busy || selected.size === 0}
               onClick={() => onClean([...selected])}
             >
-              {cleaning ? "Limpando…" : `Limpar selecionados (${selected.size})`}
+              {cleaning ? t("cleaning") : t("cleanSelected", { count: selected.size })}
             </button>
             <button type="button" className="btn" disabled={busy} onClick={onScan}>
-              <RefreshCw size={14} /> {scanning ? "Analisando…" : "Reanalisar"}
+              <RefreshCw size={14} /> {scanning ? t("analyzing") : t("rescan")}
             </button>
           </div>
 
           {lastResult && (
             <div className="cleaner-result">
-              <strong>{formatBytes(lastResult.freedBytes)} liberados</strong>
+              <strong>{t("freedBytes", { size: formatBytes(lastResult.freedBytes, lang) })}</strong>
               {lastResult.errors.length > 0 && (
                 <div className="cleaner-err">{lastResult.errors[0]}</div>
               )}
@@ -167,16 +179,16 @@ export function CleanerView({
 
         <div className="cleaner-list">
           <div className="cleaner-group">
-            <div className="cleaner-group-title">Limpeza do Usuário (sem senha)</div>
+            <div className="cleaner-group-title">{t("userCleanGroup")}</div>
             {scanning && !items ? (
-              <div className="cleaner-empty">Calculando caches e temporários…</div>
+              <div className="cleaner-empty">{t("calculatingCaches")}</div>
             ) : (
               userItems.map(renderRow)
             )}
           </div>
 
           <div className="cleaner-group">
-            <div className="cleaner-group-title">Opções Extras do Sistema (pkexec)</div>
+            <div className="cleaner-group-title">{t("rootCleanGroup")}</div>
             {rootItems.map(renderRow)}
           </div>
         </div>

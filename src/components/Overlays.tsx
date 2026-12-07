@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/tauri";
+import { useI18n } from "../i18n";
 import type { AppCandidate, ContextMenuState, DialogState, FileEntry } from "../types/files";
 
 export interface MenuAction {
@@ -149,6 +150,7 @@ export function Dialogs({
   onConvertFilee,
   onCreateTag,
 }: DialogsProps) {
+  const { t } = useI18n();
   const [value, setValue] = useState("");
   const [tagColor, setTagColor] = useState(TAG_SWATCHES[4]);
   const [apps, setApps] = useState<AppCandidate[] | null>(null);
@@ -170,7 +172,7 @@ export function Dialogs({
       dialog.type === "rename"
         ? dialog.entry.name
         : dialog.type === "newFolder"
-          ? "Nova pasta"
+          ? t("newFolderDefaultName")
           : "",
     );
     if (dialog.type === "openWith") {
@@ -204,11 +206,11 @@ export function Dialogs({
       >
         {dialog.type === "fileeConvert" ? (
           <>
-            <h3>Converter com Filee</h3>
+            <h3>{t("convertWithFileeTitle")}</h3>
             <p className="dlg-desc">
               {dialog.entries.length === 1
                 ? dialog.entries[0].name
-                : `${dialog.entries.length} arquivos selecionados`}
+                : t("filesSelectedCount", { count: dialog.entries.length })}
             </p>
             <div className="chip-grid">
               {(FILEE_PRESETS[dialog.entries[0]?.category ?? "other"] ?? ["pdf", "png", "jpg", "zip"]).map(
@@ -228,29 +230,26 @@ export function Dialogs({
               autoFocus
               className="dlg-input"
               value={value}
-              placeholder="Formato (ex.: png, jpg, pdf, gif…)"
+              placeholder={t("formatPlaceholder")}
               onChange={(e) => setValue(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && submit()}
             />
             <div className="dlg-actions">
               <button className="btn" disabled={busy} onClick={onClose}>
-                Cancelar
+                {t("cancel")}
               </button>
               <button className="btn primary" disabled={busy || !value.trim()} onClick={submit}>
-                {busy ? "Convertendo…" : "Converter"}
+                {busy ? t("converting") : t("convert")}
               </button>
             </div>
           </>
         ) : dialog.type === "confirmEmptyTrash" ? (
           <>
-            <h3>Esvaziar Lixeira?</h3>
-            <p className="dlg-desc">
-              Todos os itens na Lixeira serão excluídos permanentemente. Esta ação não pode ser
-              desfeita.
-            </p>
+            <h3>{t("emptyTrashQuestion")}</h3>
+            <p className="dlg-desc">{t("emptyTrashDesc")}</p>
             <div className="dlg-actions">
               <button className="btn" onClick={onClose}>
-                Cancelar
+                {t("cancel")}
               </button>
               <button
                 className="btn danger"
@@ -259,22 +258,22 @@ export function Dialogs({
                   onEmptyTrash();
                 }}
               >
-                Esvaziar Lixeira
+                {t("emptyTrashAction")}
               </button>
             </div>
           </>
         ) : dialog.type === "confirmPermanentDelete" ? (
           <>
-            <h3>Excluir permanentemente?</h3>
+            <h3>{t("permanentDeleteQuestion")}</h3>
             <p className="dlg-desc">
               {dialog.entries.length === 1
-                ? `“${dialog.entries[0].name}” será removido permanentemente.`
-                : `${dialog.entries.length} itens serão removidos permanentemente.`}{" "}
-              Esta ação não pode ser desfeita.
+                ? t("permanentDeleteOne", { name: dialog.entries[0].name })
+                : t("permanentDeleteMany", { count: dialog.entries.length })}{" "}
+              {t("actionCannotBeUndone")}
             </p>
             <div className="dlg-actions">
               <button className="btn" onClick={onClose}>
-                Cancelar
+                {t("cancel")}
               </button>
               <button
                 className="btn danger"
@@ -283,16 +282,16 @@ export function Dialogs({
                   onDeletePermanently(dialog.entries);
                 }}
               >
-                Excluir
+                {t("deleteAction")}
               </button>
             </div>
           </>
         ) : dialog.type === "openWith" ? (
           <>
-            <h3>Abrir “{dialog.entry.name}” com…</h3>
+            <h3>{t("openWithTitle", { name: dialog.entry.name })}</h3>
             <div className="app-list">
-              {apps === null && <div className="side-empty">Carregando…</div>}
-              {apps?.length === 0 && <div className="side-empty">Nenhum aplicativo encontrado</div>}
+              {apps === null && <div className="side-empty">{t("loading")}</div>}
+              {apps?.length === 0 && <div className="side-empty">{t("noAppsFound")}</div>}
               {apps?.map((a) => (
                 <button
                   key={a.desktopId}
@@ -308,18 +307,18 @@ export function Dialogs({
             </div>
             <div className="dlg-actions">
               <button className="btn" onClick={onClose}>
-                Cancelar
+                {t("cancel")}
               </button>
             </div>
           </>
         ) : dialog.type === "newTag" ? (
           <>
-            <h3>Nova tag</h3>
+            <h3>{t("newTag")}</h3>
             <input
               autoFocus
               className="dlg-input"
               value={value}
-              placeholder="Nome da tag…"
+              placeholder={t("newTagPlaceholder")}
               onChange={(e) => setValue(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && submit()}
             />
@@ -337,16 +336,16 @@ export function Dialogs({
             </div>
             <div className="dlg-actions">
               <button className="btn" onClick={onClose}>
-                Cancelar
+                {t("cancel")}
               </button>
               <button className="btn primary" disabled={!value.trim()} onClick={submit}>
-                Criar tag
+                {t("createTag")}
               </button>
             </div>
           </>
         ) : (
           <>
-            <h3>{dialog.type === "newFolder" ? "Nova pasta" : "Renomear"}</h3>
+            <h3>{dialog.type === "newFolder" ? t("newFolderTitleDlg") : t("renameTitleDlg")}</h3>
             <input
               autoFocus
               className="dlg-input"
@@ -357,10 +356,10 @@ export function Dialogs({
             />
             <div className="dlg-actions">
               <button className="btn" onClick={onClose}>
-                Cancelar
+                {t("cancel")}
               </button>
               <button className="btn primary" onClick={submit}>
-                {dialog.type === "newFolder" ? "Criar" : "Renomear"}
+                {dialog.type === "newFolder" ? t("create") : t("renameTitleDlg")}
               </button>
             </div>
           </>

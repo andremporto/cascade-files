@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Folder } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getAssetUrl } from "../api/tauri";
+import { useI18n } from "../i18n";
 import type {
   ColumnData,
   FileEntry,
@@ -31,6 +32,7 @@ interface Props {
 }
 
 export function GalleryView(p: Props) {
+  const { t } = useI18n();
   const stripRef = useRef<HTMLDivElement>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const isVirtualCol = p.column.path.startsWith("cascade://");
@@ -98,14 +100,14 @@ export function GalleryView(p: Props) {
             type="button"
             className="ql-nav left"
             onClick={() => p.onStep(-1)}
-            title="Anterior (←)"
+            title={t("prevArrow")}
           >
             <ChevronLeft size={18} />
           </button>
         )}
 
         {!selected ? (
-          <div className="col-empty">{p.searching ? "Nada encontrado" : "Pasta vazia"}</div>
+          <div className="col-empty">{p.searching ? t("nothingFound") : t("emptyFolder")}</div>
         ) : selected.category === "image" ? (
           <img
             key={selected.path + ver}
@@ -186,7 +188,7 @@ export function GalleryView(p: Props) {
             type="button"
             className="ql-nav right"
             onClick={() => p.onStep(1)}
-            title="Próximo (→)"
+            title={t("nextArrow")}
           >
             <ChevronRight size={18} />
           </button>

@@ -12,7 +12,9 @@ import type {
   SidebarPlace,
   SpaceInfo,
   SystemClipboardData,
+  SystemPreferences,
   TagsStore,
+  UpdateInfo,
   WindowControlsTheme,
 } from "../types/files";
 
@@ -58,6 +60,8 @@ export const api = {
   resolveMimeIcons: (keys: string[]) =>
     invoke<Record<string, string>>("resolve_mime_icons", { keys }),
   getWindowControlsTheme: () => invoke<WindowControlsTheme>("get_window_controls_theme"),
+  getSystemPreferences: () => invoke<SystemPreferences>("get_system_preferences"),
+  checkForUpdates: (force = false) => invoke<UpdateInfo>("check_for_updates", { force }),
   searchFilesystem: (root: string, query: string, showHidden: boolean, maxResults?: number) =>
     invoke<FileEntry[]>("search_filesystem", { root, query, showHidden, maxResults }),
   rotateImageLeft: (path: string) => invoke<FileEntry>("rotate_image_left", { path }),

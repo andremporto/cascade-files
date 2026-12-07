@@ -199,6 +199,8 @@ pub fn run() {
             system::get_system_clipboard,
             system::resolve_mime_icons,
             system::get_window_controls_theme,
+            system::get_system_preferences,
+            system::check_for_updates,
             system::get_tags_store,
             system::save_tags_store,
             system::list_tagged_entries,

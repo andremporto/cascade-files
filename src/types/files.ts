@@ -110,7 +110,11 @@ export interface TabState {
   search: string;
 }
 
-export type ThemeMode = "light" | "dark";
+export type ThemePreference = "system" | "light" | "dark";
+export type ResolvedTheme = "light" | "dark";
+export type ThemeMode = ResolvedTheme;
+export type LanguagePreference = "system" | "en" | "pt-BR" | "es" | "zh-CN" | "ru";
+export type ResolvedLanguage = "en" | "pt-BR" | "es" | "zh-CN" | "ru";
 export type ViewMode = "columns" | "list" | "grid" | "gallery";
 export type SearchScope = "folder" | "computer";
 export type SortKey = "name" | "size" | "kind" | "modified";
@@ -222,6 +226,23 @@ export interface WindowControlsTheme {
   themeName: string | null;
   dots: WindowControlsDotColors | null;
   assets: WindowControlsAssets | null;
+  assetsForDark?: boolean | null;
+}
+
+export interface SystemPreferences {
+  colorScheme: "dark" | "light" | "unknown";
+  locale: string | null;
+  isFlatpak: boolean;
+  appVersion: string;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  releaseNotes: string | null;
+  skippedFlatpak: boolean;
 }
 
 export interface TransferProgress {

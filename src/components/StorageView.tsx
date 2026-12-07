@@ -1,5 +1,6 @@
 import { Eject, ExternalLink, HardDrive, RefreshCw, Usb } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "../i18n";
 import type { DriveInfo, DriveStorageReport } from "../types/files";
 import { formatBytes } from "../utils/format";
 
@@ -23,6 +24,7 @@ function DonutChart({
   hoveredId: string | null;
   onHover: (id: string | null) => void;
 }) {
+  const { lang, t, storageCategoryLabel } = useI18n();
   const size = 224;
   const stroke = 40;
   const hoverStroke = 45;
@@ -62,7 +64,8 @@ function DonutChart({
     const drawLen = Math.max(len - 1.5, 2);
     const dashOffset = -offset;
     offset += len;
-    const pct = ((cat.bytes / total) * 100).toFixed(1).replace(".", ",");
+    const dec = lang === "pt-BR" || lang === "es" || lang === "ru" ? "," : ".";
+    const pct = ((cat.bytes / total) * 100).toFixed(1).replace(".", dec);
     return { cat, len, drawLen, dashOffset, pct };
   });
 
@@ -107,21 +110,23 @@ function DonutChart({
       <div className="storage-donut-center">
         {hovered ? (
           <>
-            <span className="storage-center-kicker">{hovered.cat.label}</span>
-            <strong className="storage-center-val">{formatBytes(hovered.cat.bytes)}</strong>
-            <span className="storage-center-dim">{hovered.pct}% do disco</span>
+            <span className="storage-center-kicker">
+              {storageCategoryLabel(hovered.cat.id, hovered.cat.label)}
+            </span>
+            <strong className="storage-center-val">{formatBytes(hovered.cat.bytes, lang)}</strong>
+            <span className="storage-center-dim">{t("pctOfDisk", { pct: hovered.pct })}</span>
           </>
         ) : report ? (
           <>
-            <span className="storage-center-kicker">Livres</span>
-            <strong className="storage-center-val">{formatBytes(report.availBytes)}</strong>
+            <span className="storage-center-kicker">{t("freeLabel")}</span>
+            <strong className="storage-center-val">{formatBytes(report.availBytes, lang)}</strong>
             <span className="storage-center-sep" aria-hidden="true" />
-            <span className="storage-center-kicker">Total</span>
-            <span className="storage-center-total">{formatBytes(report.totalBytes)}</span>
+            <span className="storage-center-kicker">{t("totalLabel")}</span>
+            <span className="storage-center-total">{formatBytes(report.totalBytes, lang)}</span>
           </>
         ) : (
           <span className="storage-center-sub">
-            {loading ? "Calculando…" : "Sem dados"}
+            {loading ? t("calculating") : t("noData")}
           </span>
         )}
       </div>
@@ -137,6 +142,7 @@ export function StorageView({
   onOpenDrive,
   onEjectDrive,
 }: Props) {
+  const { lang, t, storageCategoryLabel } = useI18n();
   const [hoveredMap, setHoveredMap] = useState<Record<string, string | null>>({});
   const ordered = [...drives].sort((a, b) => {
     if (a.mountPoint === "/") return -1;
@@ -150,13 +156,11 @@ export function StorageView({
     <div className="storage-view">
       <div className="storage-head">
         <div>
-          <h2>Armazenamento</h2>
-          <p className="storage-subtitle">
-            Visão geral de uso do disco principal e dispositivos conectados
-          </p>
+          <h2>{t("storageTitle")}</h2>
+          <p className="storage-subtitle">{t("storageSubtitle")}</p>
         </div>
         <button type="button" className="btn sm" onClick={onRefreshAll}>
-          <RefreshCw size={13} /> Atualizar
+          <RefreshCw size={13} /> {t("refresh")}
         </button>
       </div>
 
@@ -173,12 +177,12 @@ export function StorageView({
                   <div>
                     <div className="storage-drive-name">
                       <span>{drv.name}</span>
-                      {drv.removable && <span className="badge">Removível</span>}
-                      {isRoot && <span className="badge">Principal</span>}
+                      {drv.removable && <span className="badge">{t("removableBadge")}</span>}
+                      {isRoot && <span className="badge">{t("primaryBadge")}</span>}
                     </div>
                     <div className="storage-drive-meta">
                       {drv.mountPoint} • {drv.device}
-                      {rep?.partial ? " • amostra parcial" : ""}
+                      {rep?.partial ? t("partialSample") : ""}
                     </div>
                   </div>
                 </div>
@@ -187,18 +191,18 @@ export function StorageView({
                     type="button"
                     className="btn sm"
                     onClick={() => onOpenDrive(drv.mountPoint)}
-                    title="Abrir disco no Cascade"
+                    title={t("openDriveTitle")}
                   >
-                    <ExternalLink size={13} /> Abrir
+                    <ExternalLink size={13} /> {t("open")}
                   </button>
                   {drv.removable && (
                     <button
                       type="button"
                       className="btn sm"
                       onClick={() => onEjectDrive(drv.mountPoint)}
-                      title="Ejetar dispositivo com segurança"
+                      title={t("ejectDriveTitle")}
                     >
-                      <Eject size={13} /> Ejetar
+                      <Eject size={13} /> {t("eject")}
                     </button>
                   )}
                 </div>
@@ -228,7 +232,7 @@ export function StorageView({
 
                 <div className="storage-legend">
                   {isLoading && !rep ? (
-                    <div className="storage-scanning">Analisando categorias do disco…</div>
+                    <div className="storage-scanning">{t("analyzingCategories")}</div>
                   ) : rep ? (
                     rep.categories.map((cat) => {
                       const pct =
@@ -251,8 +255,10 @@ export function StorageView({
                           <span className="storage-dot" style={{ background: cat.color }} />
                           <div className="storage-legend-info">
                             <div className="storage-legend-top">
-                              <span className="storage-cat-name">{cat.label}</span>
-                              <span className="storage-cat-size">{formatBytes(cat.bytes)}</span>
+                              <span className="storage-cat-name">
+                                {storageCategoryLabel(cat.id, cat.label)}
+                              </span>
+                              <span className="storage-cat-size">{formatBytes(cat.bytes, lang)}</span>
                             </div>
                             <div className="storage-mini-bar">
                               <div
@@ -268,7 +274,7 @@ export function StorageView({
                       );
                     })
                   ) : (
-                    <div className="storage-scanning">Clique em Atualizar para analisar</div>
+                    <div className="storage-scanning">{t("clickRefreshToAnalyze")}</div>
                   )}
                 </div>
               </div>
@@ -279,7 +285,7 @@ export function StorageView({
 
       {externalCount === 0 && (
         <div className="storage-hint">
-          Pendrives e HDs externos aparecerão automaticamente abaixo quando forem conectados.
+          {t("externalDrivesHint")}
         </div>
       )}
     </div>

@@ -24,7 +24,16 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { SearchScope, SortState, TagDef, ThemeMode, ViewMode } from "../types/files";
+import { LANGUAGE_OPTIONS, useI18n } from "../i18n";
+import type {
+  LanguagePreference,
+  ResolvedTheme,
+  SearchScope,
+  SortState,
+  TagDef,
+  ThemePreference,
+  ViewMode,
+} from "../types/files";
 import { buildBreadcrumbs } from "../utils/format";
 
 interface Props {
@@ -35,7 +44,12 @@ interface Props {
   canNewFolder: boolean;
   showHidden: boolean;
   showPreview: boolean;
-  theme: ThemeMode;
+  theme: ResolvedTheme;
+  themePref: ThemePreference;
+  langPref: LanguagePreference;
+  appVersion: string;
+  isFlatpak: boolean;
+  checkingUpdate: boolean;
   viewMode: ViewMode;
   iconScale: number;
   fontSize: number;
@@ -63,33 +77,41 @@ interface Props {
   onToggleHidden: () => void;
   onTogglePreview: () => void;
   onToggleTheme: () => void;
+  onThemePref: (pref: ThemePreference) => void;
+  onLangPref: (pref: LanguagePreference) => void;
+  onCheckUpdates: () => void;
 }
 
-const ICON_LABELS = ["Pequeno", "Normal", "Grande", "Extra"];
-
-const SORT_OPTIONS: [string, SortState][] = [
-  ["A–Z", { key: "name", asc: true }],
-  ["Z–A", { key: "name", asc: false }],
-  ["Última modificação", { key: "modified", asc: false }],
-  ["Primeira modificação", { key: "modified", asc: true }],
-  ["Tamanho", { key: "size", asc: false }],
-  ["Tipo", { key: "kind", asc: true }],
-];
-
 export function TopBar(p: Props) {
-  const rawCrumbs = buildBreadcrumbs(p.home, p.activePath);
+  const { t, tagLabel } = useI18n();
+  const iconLabels = [t("iconSmall"), t("iconNormal"), t("iconLarge"), t("iconExtra")];
+  const sortOptions: [string, SortState][] = [
+    [t("sortAZ"), { key: "name", asc: true }],
+    [t("sortZA"), { key: "name", asc: false }],
+    [t("sortLastModified"), { key: "modified", asc: false }],
+    [t("sortFirstModified"), { key: "modified", asc: true }],
+    [t("sortSize"), { key: "size", asc: false }],
+    [t("sortKind"), { key: "kind", asc: true }],
+  ];
+  const rawCrumbs = buildBreadcrumbs(p.home, p.activePath, {
+    home: t("placeHome"),
+    recent: t("placeRecent"),
+    trash: t("placeTrash"),
+  });
   const crumbs =
     p.activePath === "cascade://storage"
-      ? [{ label: "Armazenamento", path: p.activePath }]
+      ? [{ label: t("storage"), path: p.activePath }]
       : p.activePath === "cascade://cleaner"
-        ? [{ label: "Limpeza", path: p.activePath }]
+        ? [{ label: t("cleaner"), path: p.activePath }]
         : p.activePath.startsWith("cascade://tag/") && rawCrumbs.length
           ? [
               {
-                label:
-                  "Tag: " +
-                  (p.tags?.find((t) => t.id === p.activePath.slice("cascade://tag/".length))
-                    ?.name ?? "Tag"),
+                label: (() => {
+                  const found = p.tags?.find(
+                    (tg) => tg.id === p.activePath.slice("cascade://tag/".length),
+                  );
+                  return `${t("tagFallback")}: ${found ? tagLabel(found) : t("tagFallback")}`;
+                })(),
                 path: p.activePath,
               },
             ]
@@ -160,16 +182,16 @@ export function TopBar(p: Props) {
   return (
     <header className="topbar">
       <div className="nav-group">
-        <button className="icon-btn" disabled={!p.canBack} onClick={p.onBack} title="Voltar (Alt+←)">
+        <button className="icon-btn" disabled={!p.canBack} onClick={p.onBack} title={t("backTitle")}>
           <ChevronLeft size={18} />
         </button>
-        <button className="icon-btn" disabled={!p.canForward} onClick={p.onForward} title="Avançar (Alt+→)">
+        <button className="icon-btn" disabled={!p.canForward} onClick={p.onForward} title={t("forwardTitle")}>
           <ChevronRight size={18} />
         </button>
-        <button className="icon-btn" onClick={p.onUp} title="Subir um nível">
+        <button className="icon-btn" onClick={p.onUp} title={t("upTitle")}>
           <ArrowUp size={16} />
         </button>
-        <button className="icon-btn" onClick={p.onRefresh} title="Atualizar (F5)">
+        <button className="icon-btn" onClick={p.onRefresh} title={t("refreshTitle")}>
           <RotateCw size={15} />
         </button>
       </div>
@@ -178,7 +200,7 @@ export function TopBar(p: Props) {
         title={
           editingPath || p.activePath.startsWith("cascade://")
             ? undefined
-            : "Clique no espaço vazio ou Ctrl+L para editar/copiar o caminho"
+            : t("breadcrumbTitle")
         }
         onClick={(e) => {
           if (editingPath || p.activePath.startsWith("cascade://")) return;
@@ -193,7 +215,7 @@ export function TopBar(p: Props) {
             ref={pathInputRef}
             className="path-input"
             value={pathDraft}
-            aria-label="Caminho da pasta"
+            aria-label={t("folderPathLabel")}
             onChange={(e) => setPathDraft(e.target.value)}
             onBlur={() => setEditingPath(false)}
             onKeyDown={(e) => {
@@ -247,8 +269,8 @@ export function TopBar(p: Props) {
               <button
                 type="button"
                 className={"crumb-copy-btn" + (copiedNow ? " copied" : "")}
-                title={`Copiar caminho (${p.copyTargetPath})`}
-                aria-label="Copiar caminho"
+                title={t("copyPathTitle", { path: p.copyTargetPath })}
+                aria-label={t("copyPathLabel")}
                 onClick={(e) => {
                   e.stopPropagation();
                   p.onCopyPath(p.copyTargetPath);
@@ -269,8 +291,8 @@ export function TopBar(p: Props) {
             className={"search-scope-btn" + (p.searchScope === "computer" ? " global" : "")}
             title={
               p.searchScope === "computer"
-                ? "Escopo: Todo o computador (clique para alternar)"
-                : "Escopo: Nesta pasta (clique para alternar)"
+                ? t("searchScopeComputer")
+                : t("searchScopeFolder")
             }
             onClick={() => setScopeOpen((o) => !o)}
           >
@@ -279,7 +301,7 @@ export function TopBar(p: Props) {
           </button>
           {scopeOpen && (
             <div className="search-scope-popover">
-              <div className="pop-title">Onde buscar</div>
+              <div className="pop-title">{t("whereToSearch")}</div>
               <button
                 type="button"
                 className={"pop-radio" + (p.searchScope === "folder" ? " active" : "")}
@@ -292,7 +314,7 @@ export function TopBar(p: Props) {
                 <span className="pop-dot">
                   {p.searchScope === "folder" ? <Check size={12} /> : null}
                 </span>
-                <span>Nesta pasta</span>
+                <span>{t("thisFolder")}</span>
               </button>
               <button
                 type="button"
@@ -306,7 +328,7 @@ export function TopBar(p: Props) {
                 <span className="pop-dot">
                   {p.searchScope === "computer" ? <Check size={12} /> : null}
                 </span>
-                <span>Todo o computador</span>
+                <span>{t("entireComputer")}</span>
               </button>
             </div>
           )}
@@ -315,7 +337,7 @@ export function TopBar(p: Props) {
           ref={p.searchRef}
           value={p.search}
           placeholder={
-            p.searchScope === "computer" ? "Buscar no computador…" : "Buscar nesta pasta…"
+            p.searchScope === "computer" ? t("searchComputerPlaceholder") : t("searchFolderPlaceholder")
           }
           onChange={(e) => p.onSearch(e.target.value)}
           onKeyDown={(e) => {
@@ -332,12 +354,12 @@ export function TopBar(p: Props) {
         )}
       </div>
       <div className="nav-group">
-        <div className="view-switch" role="group" aria-label="Modo de visualização">
+        <div className="view-switch" role="group" aria-label={t("viewModeLabel")}>
           {([
-            ["grid", <LayoutGrid size={15} />, "Ícones (Ctrl+1)"],
-            ["list", <List size={15} />, "Lista (Ctrl+2)"],
-            ["columns", <Columns3 size={15} />, "Colunas (Ctrl+3)"],
-            ["gallery", <GalleryThumbnails size={15} />, "Galeria (Ctrl+4)"],
+            ["grid", <LayoutGrid size={15} />, t("viewGridTitle")],
+            ["list", <List size={15} />, t("viewListTitle")],
+            ["columns", <Columns3 size={15} />, t("viewColumnsTitle")],
+            ["gallery", <GalleryThumbnails size={15} />, t("viewGalleryTitle")],
           ] as [ViewMode, React.ReactNode, string][]).map(([m, icon, title]) => (
             <button
               key={m}
@@ -350,33 +372,33 @@ export function TopBar(p: Props) {
             </button>
           ))}
         </div>
-        <div className="action-group" role="group" aria-label="Ações rápidas">
+        <div className="action-group" role="group" aria-label={t("quickActionsLabel")}>
           <button
             className="icon-btn"
             disabled={!p.canNewFolder}
             onClick={p.onNewFolder}
-            title="Nova pasta (Ctrl+Shift+N)"
+            title={t("newFolderTitle")}
           >
             <FolderPlus size={16} />
           </button>
-          <button className="icon-btn" onClick={p.onToggleHidden} title="Arquivos ocultos (Ctrl+H)">
+          <button className="icon-btn" onClick={p.onToggleHidden} title={t("hiddenFilesTitle")}>
             {p.showHidden ? <Eye size={16} /> : <EyeOff size={16} />}
           </button>
           <button
             className={"icon-btn" + (p.showPreview ? " active" : "")}
             onClick={p.onTogglePreview}
-            title="Painel de pré-visualização"
+            title={t("previewPanelTitle")}
           >
             <PanelRight size={16} />
           </button>
-          <button className="icon-btn" onClick={p.onToggleTheme} title="Alternar tema">
+          <button className="icon-btn" onClick={p.onToggleTheme} title={t("toggleThemeTitle")}>
             {p.theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
           </button>
           <div className="view-menu-wrap" ref={popRef}>
             <button
               className={"icon-btn" + (popOpen ? " active" : "")}
-              title="Configurações de visualização"
-              aria-label="Configurações de visualização"
+              title={t("viewSettingsTitle")}
+              aria-label={t("viewSettingsTitle")}
               onClick={() => setPopOpen((o) => !o)}
             >
               <Settings size={16} />
@@ -384,60 +406,96 @@ export function TopBar(p: Props) {
             {popOpen && (
             <div className="view-popover">
               <div className="pop-row">
-                <span>Tamanho do ícone</span>
+                <span>{t("iconSize")}</span>
                 <div className="pop-stepper">
                   <button
                     disabled={p.iconScale <= 0}
                     onClick={() => p.onIconScale(Math.max(0, p.iconScale - 1))}
-                    title="Diminuir ícones"
+                    title={t("decreaseIcons")}
                   >
                     <Minus size={13} />
                   </button>
                   <button
                     className="pop-val"
                     onClick={() => p.onIconScale(1)}
-                    title="Restaurar tamanho padrão"
+                    title={t("resetDefaultSize")}
                   >
-                    {ICON_LABELS[p.iconScale] ?? "Normal"}
+                    {iconLabels[p.iconScale] ?? t("iconNormal")}
                   </button>
                   <button
                     disabled={p.iconScale >= 3}
                     onClick={() => p.onIconScale(Math.min(3, p.iconScale + 1))}
-                    title="Aumentar ícones"
+                    title={t("increaseIcons")}
                   >
                     <Plus size={13} />
                   </button>
                 </div>
               </div>
               <div className="pop-row">
-                <span>Tamanho da fonte</span>
+                <span>{t("fontSize")}</span>
                 <div className="pop-stepper">
                   <button
                     disabled={p.fontSize <= 11}
                     onClick={() => p.onFontSize(Math.max(11, p.fontSize - 1))}
-                    title="Diminuir fonte (Ctrl+-)"
+                    title={t("decreaseFont")}
                   >
                     <Minus size={13} />
                   </button>
                   <button
                     className="pop-val"
                     onClick={() => p.onFontSize(13)}
-                    title="Restaurar 13 px (Ctrl+0)"
+                    title={t("resetFont")}
                   >
                     {p.fontSize} px
                   </button>
                   <button
                     disabled={p.fontSize >= 18}
                     onClick={() => p.onFontSize(Math.min(18, p.fontSize + 1))}
-                    title="Aumentar fonte (Ctrl+=)"
+                    title={t("increaseFont")}
                   >
                     <Plus size={13} />
                   </button>
                 </div>
               </div>
               <div className="ctx-sep" />
-              <div className="pop-title">Ordenar</div>
-              {SORT_OPTIONS.map(([label, st]) => {
+              <div className="pop-title">{t("appearanceTitle")}</div>
+              <div className="pop-row">
+                <span>{t("themeLabel")}</span>
+                <div className="pop-seg">
+                  {(["system", "light", "dark"] as ThemePreference[]).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      className={p.themePref === opt ? "active" : ""}
+                      onClick={() => p.onThemePref(opt)}
+                    >
+                      {opt === "system"
+                        ? t("themeSystem")
+                        : opt === "light"
+                          ? t("themeLight")
+                          : t("themeDark")}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="pop-row">
+                <span>{t("languageLabel")}</span>
+                <select
+                  className="pop-select"
+                  value={p.langPref}
+                  aria-label={t("languageLabel")}
+                  onChange={(e) => p.onLangPref(e.target.value as LanguagePreference)}
+                >
+                  {LANGUAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.value === "system" ? t("languageSystem") : opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="ctx-sep" />
+              <div className="pop-title">{t("sortTitle")}</div>
+              {sortOptions.map(([label, st]) => {
                 const active = p.sort.key === st.key && p.sort.asc === st.asc;
                 return (
                   <button
@@ -453,9 +511,25 @@ export function TopBar(p: Props) {
               <div className="ctx-sep" />
               <button className="pop-radio" onClick={p.onToggleHidden}>
                 <span className="pop-dot">{p.showHidden ? <Check size={12} /> : null}</span>
-                <span>Mostrar arquivos ocultos</span>
+                <span>{t("showHiddenFiles")}</span>
                 <span className="ctx-hint">Ctrl+H</span>
               </button>
+              <div className="ctx-sep" />
+              <div className="pop-update-row">
+                <span className="pop-version">v{p.appVersion}</span>
+                {p.isFlatpak ? (
+                  <span className="pop-update-note">{t("updateFlatpakManaged")}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={p.checkingUpdate}
+                    onClick={p.onCheckUpdates}
+                  >
+                    {p.checkingUpdate ? t("checkingUpdates") : t("checkUpdates")}
+                  </button>
+                )}
+              </div>
             </div>
           )}
           </div>

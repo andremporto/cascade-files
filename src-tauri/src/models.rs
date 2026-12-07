@@ -139,6 +139,27 @@ pub struct WindowControlsTheme {
     pub theme_name: Option<String>,
     pub dots: Option<WindowControlsDotColors>,
     pub assets: Option<WindowControlsAssets>,
+    pub assets_for_dark: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemPreferences {
+    pub color_scheme: String,
+    pub locale: Option<String>,
+    pub is_flatpak: bool,
+    pub app_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub release_url: String,
+    pub release_notes: Option<String>,
+    pub skipped_flatpak: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

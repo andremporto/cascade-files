@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n";
 import type { ColumnData, FileEntry, SelectModifiers, SortState, TagDef } from "../types/files";
 import { sortEntries } from "../utils/format";
 import { FileIcon } from "./FileIcon";
@@ -47,6 +48,7 @@ export function MillerColumns({
   onDragStart,
   onDropOnPath,
 }: Props) {
+  const { t, tagLabel } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
   const navSnapshotRef = useRef<{
     tabId?: string;
@@ -274,7 +276,7 @@ export function MillerColumns({
               }}
             >
             {visible.length === 0 && (
-              <div className="col-empty">{q ? "Nada encontrado" : "Pasta vazia"}</div>
+              <div className="col-empty">{q ? t("nothingFound") : t("emptyFolder")}</div>
             )}
             {visible.map((entry) => {
               const isSelected = col.selectedPaths.includes(entry.path) || col.selected === entry.path;
@@ -335,13 +337,13 @@ export function MillerColumns({
                   {(tagAssignments[entry.path]?.length ?? 0) > 0 && (
                     <span className="tag-dots">
                       {tagAssignments[entry.path].slice(0, 3).map((tid) => {
-                        const t = tagsById[tid];
-                        return t ? (
+                        const tag = tagsById[tid];
+                        return tag ? (
                           <span
                             key={tid}
                             className="tag-dot"
-                            style={{ background: t.color }}
-                            title={t.name}
+                            style={{ background: tag.color }}
+                            title={tagLabel(tag)}
                           />
                         ) : null;
                       })}

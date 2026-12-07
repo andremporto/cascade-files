@@ -1,7 +1,9 @@
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api/tauri";
+import { I18nProvider, createI18n, resolveLanguage } from "./i18n";
 import { formatBytes } from "./utils/format";
 import { CleanerView } from "./components/CleanerView";
 import { GalleryView } from "./components/GalleryView";
@@ -26,18 +28,22 @@ import type {
   DriveStorageReport,
   FileEntry,
   FilePreview,
+  LanguagePreference,
   NetworkMount,
+  ResolvedTheme,
   SearchScope,
   SelectModifiers,
   SidebarPlace,
   SortKey,
   SortState,
   SpaceInfo,
+  SystemPreferences,
   TabState,
   TagDef,
   TransferProgress,
   TagsStore,
-  ThemeMode,
+  ThemePreference,
+  UpdateInfo,
   ViewMode,
 } from "./types/files";
 import { parentOf, sortEntries } from "./utils/format";
@@ -45,16 +51,30 @@ import "./App.css";
 
 const isVirtual = (p: string) => p.startsWith("cascade://");
 
-const FOLDER_PALETTE: { id: string; label: string; color: string | null }[] = [
-  { id: "default", label: "Cor padrão", color: null },
-  { id: "blue", label: "Azul", color: "#007aff" },
-  { id: "green", label: "Verde", color: "#34c759" },
-  { id: "orange", label: "Laranja", color: "#ff9500" },
-  { id: "red", label: "Vermelho", color: "#ff3b30" },
-  { id: "purple", label: "Roxo", color: "#af52de" },
-  { id: "yellow", label: "Amarelo", color: "#eab308" },
-  { id: "teal", label: "Turquesa", color: "#14b8a6" },
+const FOLDER_PALETTE: { id: string; key: "colorDefault" | "colorBlue" | "colorGreen" | "colorOrange" | "colorRed" | "colorPurple" | "colorYellow" | "colorTeal"; color: string | null }[] = [
+  { id: "default", key: "colorDefault", color: null },
+  { id: "blue", key: "colorBlue", color: "#007aff" },
+  { id: "green", key: "colorGreen", color: "#34c759" },
+  { id: "orange", key: "colorOrange", color: "#ff9500" },
+  { id: "red", key: "colorRed", color: "#ff3b30" },
+  { id: "purple", key: "colorPurple", color: "#af52de" },
+  { id: "yellow", key: "colorYellow", color: "#eab308" },
+  { id: "teal", key: "colorTeal", color: "#14b8a6" },
 ];
+
+const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+function readStoredThemePref(): ThemePreference {
+  const v = localStorage.getItem("cascade-theme-pref");
+  return v === "system" || v === "light" || v === "dark" ? v : "system";
+}
+
+function readStoredLangPref(): LanguagePreference {
+  const v = localStorage.getItem("cascade-lang-pref");
+  return v === "system" || v === "en" || v === "pt-BR" || v === "es" || v === "zh-CN" || v === "ru"
+    ? v
+    : "system";
+}
 
 const ROTATABLE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico"]);
 
@@ -76,9 +96,22 @@ export default function App() {
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
   const [showHidden, setShowHidden] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
-  const [theme, setTheme] = useState<ThemeMode>(
-    () => (localStorage.getItem("cascade-theme") as ThemeMode) || "light",
+  const [themePref, setThemePref] = useState<ThemePreference>(readStoredThemePref);
+  const [langPref, setLangPref] = useState<LanguagePreference>(readStoredLangPref);
+  const [systemPrefs, setSystemPrefs] = useState<SystemPreferences>({
+    colorScheme: "unknown",
+    locale: null,
+    isFlatpak: false,
+    appVersion: "0.2.0",
+  });
+  const [systemPrefsLoaded, setSystemPrefsLoaded] = useState(false);
+  const [mediaDark, setMediaDark] = useState<boolean>(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : false,
   );
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     const v = localStorage.getItem("cascade-view-mode");
     return v === "list" || v === "grid" || v === "columns" || v === "gallery" ? v : "columns";
@@ -146,6 +179,22 @@ export default function App() {
   quickLookRef.current = quickLook;
 
   const home = places.find((p) => p.id === "home")?.path ?? "/";
+
+  const resolvedTheme: ResolvedTheme =
+    themePref === "system"
+      ? systemPrefs.colorScheme !== "unknown"
+        ? systemPrefs.colorScheme
+        : mediaDark
+          ? "dark"
+          : "light"
+      : themePref;
+
+  const resolvedLang = useMemo(
+    () => resolveLanguage(langPref, systemPrefs.locale),
+    [langPref, systemPrefs.locale],
+  );
+  const i18n = useMemo(() => createI18n(resolvedLang), [resolvedLang]);
+  const { t, tagLabel } = i18n;
 
   const updateTab = useCallback((id: string, fn: (t: TabState) => TabState) => {
     setTabs((prev) => prev.map((t) => (t.id === id ? fn(t) : t)));
@@ -484,9 +533,9 @@ export default function App() {
         tags: [...prev.tags, { id, name, color }],
       }));
       setDialog(null);
-      notify(`Tag “${name}” criada`);
+      notify(t("tagCreated", { name }));
     },
-    [persistTags, notify],
+    [persistTags, notify, t],
   );
 
   const deleteCustomTag = useCallback(
@@ -693,8 +742,7 @@ export default function App() {
     const paths = entries.map((e) => e.path);
     setClipboard({ mode, paths });
     api.setSystemClipboard(paths, mode === "cut").catch((e) => notify(String(e)));
-    const label = entries.length === 1 ? `“${entries[0].name}”` : `${entries.length} itens`;
-    notify(`${label} ${mode === "cut" ? "recortado(s)" : "copiado(s)"}`);
+    notify(t(mode === "cut" ? "cutCount" : "copiedCount", { count: entries.length }));
   };
 
   const canWrite = !!activeCol && !isVirtual(activeCol.path);
@@ -720,10 +768,10 @@ export default function App() {
         setClipboard({ mode: "copy", paths: [] });
         setOsHasFiles(false);
         api.setSystemClipboard([], false).catch(() => {});
-        notify("Itens movidos");
+        notify(t("itemsMoved"));
       } else {
         await api.copyEntries(sourcePaths, targetDir);
-        notify("Itens colados");
+        notify(t("itemsPasted"));
       }
       await reloadColumns();
       api.getDiskSpace(targetDir).then(setSpace).catch(() => {});
@@ -736,8 +784,11 @@ export default function App() {
     if (!entries.length || inTrash) return;
     try {
       await api.moveToTrash(entries.map((e) => e.path));
-      const label = entries.length === 1 ? `“${entries[0].name}”` : `${entries.length} itens`;
-      notify(`${label} movido(s) para a Lixeira`);
+      notify(
+        entries.length === 1
+          ? t("movedOneToTrash", { name: entries[0].name })
+          : t("movedManyToTrash", { count: entries.length }),
+      );
       await reloadColumns();
     } catch (err) {
       notify(String(err));
@@ -750,8 +801,8 @@ export default function App() {
       await api.restoreFromTrash(entries.map((e) => e.path));
       notify(
         entries.length === 1
-          ? `“${entries[0].name}” restaurado`
-          : `${entries.length} itens restaurados`,
+          ? t("restoredOne", { name: entries[0].name })
+          : t("restoredMany", { count: entries.length }),
       );
       await reloadColumns();
     } catch (err) {
@@ -763,7 +814,7 @@ export default function App() {
     if (!entries.length) return;
     try {
       await api.deletePermanently(entries.map((e) => e.path));
-      notify("Excluído permanentemente");
+      notify(t("deletedPermanentlyToast"));
       await reloadColumns();
     } catch (err) {
       notify(String(err));
@@ -773,7 +824,7 @@ export default function App() {
   const emptyTrashNow = async () => {
     try {
       await api.emptyTrash();
-      notify("Lixeira esvaziada");
+      notify(t("trashEmptiedToast"));
       await reloadColumns();
     } catch (err) {
       notify(String(err));
@@ -872,10 +923,10 @@ export default function App() {
     try {
       if (copy) {
         await api.copyEntries(paths, destPath);
-        notify(`${paths.length} item(ns) copiado(s)`);
+        notify(t("itemsCopiedToast", { count: paths.length }));
       } else {
         await api.moveEntries(paths, destPath);
-        notify(`${paths.length} item(ns) movido(s)`);
+        notify(t("itemsMovedToast", { count: paths.length }));
       }
       await reloadColumns();
       api.getDiskSpace(destPath).then(setSpace).catch(() => {});
@@ -898,7 +949,7 @@ export default function App() {
     const next = [...pinned, ...folders];
     setPinned(next);
     await api.savePinnedPaths(next).catch((e) => notify(String(e)));
-    notify("Pasta fixada na barra lateral");
+    notify(t("pinnedToSidebarToast"));
   };
 
   const copyPathToClipboard = useCallback(
@@ -906,17 +957,17 @@ export default function App() {
       if (!targetPath || isVirtual(targetPath)) return;
       try {
         await api.copyTextToClipboard(targetPath);
-        notify("Caminho copiado");
+        notify(t("pathCopiedToast"));
       } catch {
         try {
           await navigator.clipboard.writeText(targetPath);
-          notify("Caminho copiado");
+          notify(t("pathCopiedToast"));
         } catch (e) {
           notify(String(e));
         }
       }
     },
-    [notify],
+    [notify, t],
   );
 
   const analyzeDrive = useCallback((mountPoint: string) => {
@@ -958,7 +1009,7 @@ export default function App() {
         const res = await api.runCleaner(ids);
         setCleanerResult(res);
         if (res.errors.length) notify(res.errors[0]);
-        else notify("Limpeza concluída");
+        else notify(t("cleanerDone"));
         setStorageReports({});
         await scanSystemCleaner();
         api.listDrives().then(setDrives).catch(() => {});
@@ -969,7 +1020,7 @@ export default function App() {
         setCleanerCleaning(false);
       }
     },
-    [notify, scanSystemCleaner, reloadColumns],
+    [notify, scanSystemCleaner, reloadColumns, t],
   );
   const handleDropToTag = (tagId: string) => {
     const { paths } = dragRef.current;
@@ -983,8 +1034,9 @@ export default function App() {
       }
       return { ...prev, assignments: nextAssign };
     });
-    const tagName = tagsById[tagId]?.name ?? "Tag";
-    notify(`${paths.length} item(ns) marcado(s) com “${tagName}”`);
+    const found = tagsById[tagId];
+    const tagName = found ? tagLabel(found) : t("tagFallback");
+    notify(t("itemsTagged", { count: paths.length, tag: tagName }));
   };
 
   const handleRotateLeft = async () => {
@@ -1066,7 +1118,7 @@ export default function App() {
     const trashCol = menu.columnPath === "cascade://trash";
     const batch = e && selectedEntries.some((s) => s.path === e.path) ? selectedEntries : e ? [e] : [];
     const paste_: ContextMenuItem = {
-      label: "Colar",
+      label: t("paste"),
       hint: "Ctrl+V",
       disabled: (!clipboard.paths.length && !osHasFiles) || !writable,
       run: () => void paste(menu.columnPath),
@@ -1074,7 +1126,7 @@ export default function App() {
     if (!e) {
       const list: ContextMenuItem[] = [
         {
-          label: "Nova pasta",
+          label: t("newFolder"),
           hint: "Ctrl+Shift+N",
           disabled: !writable,
           run: () => setDialog({ type: "newFolder", parent: menu.columnPath }),
@@ -1083,13 +1135,13 @@ export default function App() {
       ];
       if (writable) {
         list.push("sep", {
-          label: "Abrir no Terminal",
+          label: t("openInTerminal"),
           run: () => openTerminal(menu.columnPath),
         });
       }
       if (trashCol) {
         list.push("sep", {
-          label: "Esvaziar Lixeira",
+          label: t("emptyTrashAction"),
           danger: true,
           run: () => setDialog({ type: "confirmEmptyTrash" }),
         });
@@ -1100,16 +1152,19 @@ export default function App() {
     if (trashCol) {
       return [
         {
-          label: batch.length > 1 ? `Restaurar (${batch.length})` : "Restaurar",
+          label:
+            batch.length > 1
+              ? t("restoreCount", { count: batch.length })
+              : t("restoreAction"),
           run: () => void restoreEntries(batch),
         },
-        { label: "Quick Look", hint: "Espaço", run: () => setQuickLook(true) },
+        { label: "Quick Look", hint: "Space", run: () => setQuickLook(true) },
         "sep",
         {
           label:
             batch.length > 1
-              ? `Excluir permanentemente (${batch.length})`
-              : "Excluir permanentemente",
+              ? t("deletePermanentlyCount", { count: batch.length })
+              : t("deletePermanently"),
           danger: true,
           run: () => setDialog({ type: "confirmPermanentDelete", entries: batch }),
         },
@@ -1117,12 +1172,12 @@ export default function App() {
     }
 
     const list: ContextMenuItem[] = [
-      { label: "Abrir", hint: "Enter", run: () => openEntry(e) },
-      { label: "Abrir com…", run: () => setDialog({ type: "openWith", entry: e }) },
+      { label: t("open"), hint: "Enter", run: () => openEntry(e) },
+      { label: t("openWith"), run: () => setDialog({ type: "openWith", entry: e }) },
       ...(isVirtual(menu.columnPath) || (searchScope === "computer" && search.trim().length >= 2)
         ? [
             {
-              label: "Mostrar na pasta",
+              label: t("showInFolder"),
               run: () => void navigateTo(parentOf(e.path)),
             },
           ]
@@ -1130,34 +1185,34 @@ export default function App() {
       ...(fileeAvailable && batch.some((x) => !x.isDir)
         ? [
             {
-              label: "Converter com Filee…",
+              label: t("convertWithFileeMenu"),
               run: () =>
                 setDialog({ type: "fileeConvert", entries: batch.filter((x) => !x.isDir) }),
             },
           ]
         : []),
-      { label: "Quick Look", hint: "Espaço", run: () => setQuickLook(true) },
+      { label: "Quick Look", hint: "Space", run: () => setQuickLook(true) },
     ];
     if (e.isDir) {
       list.push(
         {
-          label: pinned.includes(e.path) ? "Desafixar" : "Fixar na barra lateral",
+          label: pinned.includes(e.path) ? t("unpin") : t("pinToSidebar"),
           run: () => void togglePin(e.path),
         },
-        { label: "Abrir no Terminal", run: () => openTerminal(e.path) },
+        { label: t("openInTerminal"), run: () => openTerminal(e.path) },
       );
     } else if (writable) {
-      list.push({ label: "Abrir pasta no Terminal", run: () => openTerminal(menu.columnPath) });
+      list.push({ label: t("openFolderInTerminal"), run: () => openTerminal(menu.columnPath) });
     }
     const batchPaths = batch.map((x) => x.path);
     const dirPaths = batch.filter((x) => x.isDir).map((x) => x.path);
     if (tagsStore.tags.length) {
       list.push("sep", {
         type: "swatches",
-        title: "Tags",
+        title: t("sideTags"),
         items: tagsStore.tags.map((tag) => ({
           id: tag.id,
-          label: tag.name,
+          label: tagLabel(tag),
           color: tag.color,
           active: batchPaths.every((p) => (tagsStore.assignments[p] ?? []).includes(tag.id)),
           onClick: () => toggleEntryTag(batchPaths, tag.id),
@@ -1168,10 +1223,10 @@ export default function App() {
       const currentColor = dirPaths.length === 1 ? (folderColors[dirPaths[0]] ?? null) : null;
       list.push("sep", {
         type: "swatches",
-        title: "Cor da pasta",
+        title: t("folderColorTitle"),
         items: FOLDER_PALETTE.map((sw) => ({
           id: sw.id,
-          label: sw.label,
+          label: t(sw.key),
           color: sw.color,
           active: currentColor === sw.color,
           onClick: () => setFolderColor(dirPaths, sw.color),
@@ -1181,15 +1236,15 @@ export default function App() {
     list.push(
       "sep",
       {
-        label: "Renomear",
+        label: t("renameTitleDlg"),
         hint: "F2",
         disabled: batch.length !== 1,
         run: () => setDialog({ type: "rename", entry: e }),
       },
-      { label: "Copiar", hint: "Ctrl+C", run: () => copyEntriesToClipboard("copy", batch) },
-      { label: "Recortar", hint: "Ctrl+X", run: () => copyEntriesToClipboard("cut", batch) },
+      { label: t("copy"), hint: "Ctrl+C", run: () => copyEntriesToClipboard("copy", batch) },
+      { label: t("cut"), hint: "Ctrl+X", run: () => copyEntriesToClipboard("cut", batch) },
       {
-        label: "Copiar caminho",
+        label: t("copyPath"),
         hint: "Ctrl+Shift+C",
         run: () => void copyPathToClipboard(e.path),
       },
@@ -1198,8 +1253,8 @@ export default function App() {
       {
         label:
           batch.length > 1
-            ? `Mover ${batch.length} itens para a Lixeira`
-            : "Mover para a Lixeira",
+            ? t("moveManyToTrash", { count: batch.length })
+            : t("moveToTrash"),
         hint: "Del",
         danger: true,
         run: () => void trashEntries(batch),
@@ -1234,9 +1289,77 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("cascade-theme", theme);
-  }, [theme]);
+    document.documentElement.dataset.theme = resolvedTheme;
+    localStorage.setItem("cascade-theme-pref", themePref);
+  }, [resolvedTheme, themePref]);
+
+  useEffect(() => {
+    localStorage.setItem("cascade-lang-pref", langPref);
+    document.documentElement.lang = resolvedLang;
+  }, [langPref, resolvedLang]);
+
+  useEffect(() => {
+    api
+      .getSystemPreferences()
+      .then((prefs) => {
+        setSystemPrefs(prefs);
+        setSystemPrefsLoaded(true);
+      })
+      .catch(() => setSystemPrefsLoaded(true));
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (ev: MediaQueryListEvent) => setMediaDark(ev.matches);
+    setMediaDark(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!systemPrefsLoaded || systemPrefs.isFlatpak) return;
+    const lastCheck = Number(localStorage.getItem("cascade-update-last-check") || "0");
+    if (Date.now() - lastCheck < UPDATE_CHECK_INTERVAL_MS) return;
+    const timer = window.setTimeout(() => {
+      api
+        .checkForUpdates(false)
+        .then((info) => {
+          localStorage.setItem("cascade-update-last-check", String(Date.now()));
+          const dismissed = localStorage.getItem("cascade-update-dismissed");
+          if (info.hasUpdate && dismissed !== info.latestVersion) {
+            setAvailableUpdate(info);
+          }
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [systemPrefsLoaded, systemPrefs.isFlatpak]);
+
+  const openUpdateUrl = useCallback((url: string) => {
+    openUrl(url).catch(() => api.openPath(url).catch(() => {}));
+  }, []);
+
+  const handleManualUpdateCheck = useCallback(async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const info = await api.checkForUpdates(true);
+      localStorage.setItem("cascade-update-last-check", String(Date.now()));
+      if (info.hasUpdate) {
+        localStorage.removeItem("cascade-update-dismissed");
+        setAvailableUpdate(info);
+        notify(t("updateAvailableToast", { version: info.latestVersion }));
+      } else {
+        setAvailableUpdate(null);
+        notify(t("upToDate", { version: info.currentVersion }));
+      }
+    } catch {
+      notify(t("updateCheckError"));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [checkingUpdate, notify, t]);
 
   useEffect(() => {
     (async () => {
@@ -1614,12 +1737,14 @@ export default function App() {
   }, [onKey]);
 
   return (
+    <I18nProvider lang={resolvedLang}>
     <div className="app">
       <TabBar
         tabs={tabs}
         activeTabId={activeTabId}
         home={home}
         tags={tagsStore.tags}
+        resolvedTheme={resolvedTheme}
         onSelect={setActiveTabId}
         onClose={closeTab}
         onNew={newTab}
@@ -1634,7 +1759,12 @@ export default function App() {
         canNewFolder={canWrite}
         showHidden={showHidden}
         showPreview={showPreview}
-        theme={theme}
+        theme={resolvedTheme}
+        themePref={themePref}
+        langPref={langPref}
+        appVersion={systemPrefs.appVersion}
+        isFlatpak={systemPrefs.isFlatpak}
+        checkingUpdate={checkingUpdate}
         viewMode={viewMode}
         iconScale={iconScale}
         fontSize={fontSize}
@@ -1661,7 +1791,10 @@ export default function App() {
         onNewFolder={() => canWrite && setDialog({ type: "newFolder", parent: activeCol.path })}
         onToggleHidden={() => setShowHidden((v) => !v)}
         onTogglePreview={() => setShowPreview((v) => !v)}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onToggleTheme={() => setThemePref(resolvedTheme === "dark" ? "light" : "dark")}
+        onThemePref={setThemePref}
+        onLangPref={setLangPref}
+        onCheckUpdates={() => void handleManualUpdateCheck()}
       />
       <div className="body">
         <Sidebar
@@ -1689,8 +1822,11 @@ export default function App() {
             <div className="search-banner">
               <span>
                 {globalSearching
-                  ? "Buscando em todo o computador…"
-                  : `${flatEntries.length} resultado(s) em todo o computador para “${search.trim()}”`}
+                  ? t("searchingComputer")
+                  : t("computerSearchResults", {
+                      count: flatEntries.length,
+                      query: search.trim(),
+                    })}
               </span>
               <button
                 className="btn sm"
@@ -1699,17 +1835,17 @@ export default function App() {
                   updateActiveTab((t) => ({ ...t, search: "" }));
                 }}
               >
-                Voltar para pasta
+                {t("backToFolder")}
               </button>
             </div>
           )}
           {inTrash && (
             <div className="trash-banner">
-              <span>Itens na Lixeira</span>
+              <span>{t("itemsInTrash")}</span>
               <div className="trash-actions">
                 {selectedEntries.length > 0 && (
                   <button className="btn sm" onClick={() => void restoreEntries()}>
-                    <RotateCcw size={13} /> Restaurar
+                    <RotateCcw size={13} /> {t("restoreAction")}
                   </button>
                 )}
                 <button
@@ -1717,7 +1853,7 @@ export default function App() {
                   disabled={!activeCol?.entries.length}
                   onClick={() => setDialog({ type: "confirmEmptyTrash" })}
                 >
-                  <Trash2 size={13} /> Esvaziar Lixeira
+                  <Trash2 size={13} /> {t("emptyTrashAction")}
                 </button>
               </div>
             </div>
@@ -1860,6 +1996,14 @@ export default function App() {
         selectedEntries={selectedEntries}
         clipboard={clipboard}
         space={space}
+        availableUpdate={availableUpdate}
+        onOpenUpdate={() => availableUpdate && openUpdateUrl(availableUpdate.releaseUrl)}
+        onDismissUpdate={() => {
+          if (availableUpdate) {
+            localStorage.setItem("cascade-update-dismissed", availableUpdate.latestVersion);
+          }
+          setAvailableUpdate(null);
+        }}
       />
       {quickLook && preview && (
         <QuickLookModal
@@ -1898,14 +2042,14 @@ export default function App() {
                 <div key={t.id} className="transfer-card">
                   <div className="transfer-head">
                     <strong>
-                      {t.kind === "move" ? "Movendo…" : "Copiando…"} {pct}%
+                      {t.kind === "move" ? i18n.t("movingProgress") : i18n.t("copyingProgress")} {pct}%
                     </strong>
                     <button
                       type="button"
                       className="transfer-cancel"
                       onClick={() => void api.cancelTransfer(t.id)}
                     >
-                      Cancelar
+                      {i18n.t("cancel")}
                     </button>
                   </div>
                   {t.currentFile && <div className="transfer-file">{t.currentFile}</div>}
@@ -1914,9 +2058,9 @@ export default function App() {
                   </div>
                   <div className="transfer-meta">
                     <span>
-                      {formatBytes(t.bytesDone)} / {formatBytes(t.bytesTotal)}
+                      {formatBytes(t.bytesDone, resolvedLang)} / {formatBytes(t.bytesTotal, resolvedLang)}
                     </span>
-                    {t.bytesPerSec > 0 && <span>{formatBytes(t.bytesPerSec)}/s</span>}
+                    {t.bytesPerSec > 0 && <span>{formatBytes(t.bytesPerSec, resolvedLang)}/s</span>}
                   </div>
                 </div>
               );
@@ -1925,5 +2069,6 @@ export default function App() {
       )}
       {toast && <div className="toast">{toast}</div>}
     </div>
+    </I18nProvider>
   );
 }

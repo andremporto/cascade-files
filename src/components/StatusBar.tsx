@@ -1,31 +1,72 @@
+import { ArrowUpCircle, X } from "lucide-react";
+import { useI18n } from "../i18n";
 import { formatBytes } from "../utils/format";
-import type { ClipboardState, FileEntry, SpaceInfo } from "../types/files";
+import type { ClipboardState, FileEntry, SpaceInfo, UpdateInfo } from "../types/files";
 
 interface Props {
   count: number;
   selectedEntries: FileEntry[];
   clipboard: ClipboardState;
   space: SpaceInfo | null;
+  availableUpdate?: UpdateInfo | null;
+  onOpenUpdate?: () => void;
+  onDismissUpdate?: () => void;
 }
 
-export function StatusBar({ count, selectedEntries, clipboard, space }: Props) {
+export function StatusBar({
+  count,
+  selectedEntries,
+  clipboard,
+  space,
+  availableUpdate,
+  onOpenUpdate,
+  onDismissUpdate,
+}: Props) {
+  const { lang, t } = useI18n();
   const selCount = selectedEntries.length;
   const selBytes = selectedEntries.reduce((acc, e) => acc + (e.isDir ? 0 : e.size), 0);
   const clipLabel =
     clipboard.paths.length > 0
-      ? `${clipboard.paths.length} ${clipboard.mode === "cut" ? "recortado(s)" : "copiado(s)"}`
+      ? clipboard.mode === "cut"
+        ? t("cutCount", { count: clipboard.paths.length })
+        : t("copiedCount", { count: clipboard.paths.length })
       : null;
 
   return (
     <footer className="statusbar">
       <span>
-        {count} {count === 1 ? "item" : "itens"}
+        {count} {count === 1 ? t("itemOne") : t("itemMany")}
         {selCount === 1 &&
-          ` • 1 selecionado${selectedEntries[0].isDir ? "" : ` • ${formatBytes(selBytes)}`}`}
-        {selCount > 1 && ` • ${selCount} selecionados • ${formatBytes(selBytes)}`}
+          ` • ${t("selectedOne")}${selectedEntries[0].isDir ? "" : ` • ${formatBytes(selBytes, lang)}`}`}
+        {selCount > 1 &&
+          ` • ${t("selectedMany", { count: selCount })} • ${formatBytes(selBytes, lang)}`}
       </span>
       {clipLabel && <span>{clipLabel}</span>}
-      <span>{space ? `${formatBytes(space.availBytes)} livres` : ""}</span>
+      <div className="statusbar-right">
+        {availableUpdate?.hasUpdate && (
+          <div className="update-pill">
+            <button
+              type="button"
+              className="update-pill-btn"
+              onClick={onOpenUpdate}
+              title={t("updateOpenTitle", { version: availableUpdate.latestVersion })}
+            >
+              <ArrowUpCircle size={12} />
+              <span>{t("updateAvailableShort", { version: availableUpdate.latestVersion })}</span>
+            </button>
+            <button
+              type="button"
+              className="update-pill-dismiss"
+              onClick={onDismissUpdate}
+              title={t("updateDismissTitle")}
+              aria-label={t("updateDismissTitle")}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        )}
+        <span>{space ? t("freeSpace", { size: formatBytes(space.availBytes, lang) }) : ""}</span>
+      </div>
     </footer>
   );
 }
