@@ -173,6 +173,7 @@ pub fn run() {
             fs_ops::rename_entry,
             fs_ops::copy_entries,
             fs_ops::cancel_transfer,
+            fs_ops::same_filesystem,
             fs_ops::move_entries,
             fs_ops::move_to_trash,
             fs_ops::restore_from_trash,

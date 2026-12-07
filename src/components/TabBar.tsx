@@ -21,7 +21,7 @@ interface Props {
   onClose: (id: string) => void;
   onNew: () => void;
   onReorder?: (fromId: string, toId: string, pos: "before" | "after") => void;
-  onDropOnPath?: (destPath: string, copy: boolean, dt?: DataTransfer) => void;
+  onDropOnPath?: (destPath: string, copy: boolean, dt?: DataTransfer, forceMove?: boolean) => void;
 }
 
 const DEFAULT_CONTROLS_THEME: WindowControlsTheme = {
@@ -394,7 +394,7 @@ export function TabBar({
                 clearDragState();
                 const dest = pathForTab(t, home);
                 if (!dest.startsWith("cascade://") && onDropOnPath) {
-                  onDropOnPath(dest, e.ctrlKey, e.dataTransfer);
+                  onDropOnPath(dest, e.ctrlKey, e.dataTransfer, e.shiftKey);
                 }
               }}
               title={label}

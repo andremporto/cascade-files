@@ -32,6 +32,8 @@ export const api = {
   copyEntries: (sources: string[], destDir: string) =>
     invoke<FileEntry[]>("copy_entries", { sources, destDir }),
   cancelTransfer: (id: string) => invoke<void>("cancel_transfer", { id }),
+  sameFilesystem: (source: string, dest: string) =>
+    invoke<boolean>("same_filesystem", { source, dest }),
   moveEntries: (sources: string[], destDir: string) =>
     invoke<FileEntry[]>("move_entries", { sources, destDir }),
   moveToTrash: (paths: string[]) => invoke<void>("move_to_trash", { paths }),

@@ -60,6 +60,11 @@
     <binary>cascade-files</binary>
   </provides>
   <releases>
+    <release version="0.2.3" date="2026-12-07">
+      <description>
+        <p>Automatically copy when dragging files across different disks/filesystems and move within the same disk (Ctrl forces Copy, Shift forces Move).</p>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-12-07">
       <description>
         <p>Animated HDD platter scanning loader and cleaner loading state in Storage Overview.</p>

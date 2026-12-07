@@ -893,7 +893,12 @@ export default function App() {
     ev.dataTransfer.effectAllowed = "copyMove";
   };
 
-  const handleDropOnPath = async (destPath: string, copy: boolean, dt?: DataTransfer) => {
+  const handleDropOnPath = async (
+    destPath: string,
+    copy: boolean,
+    dt?: DataTransfer,
+    forceMove = false,
+  ) => {
     let { paths } = dragRef.current;
     dragRef.current = { paths: [], entries: [] };
     if (!paths.length && dt) {
@@ -919,9 +924,14 @@ export default function App() {
     }
     if (!paths.length || isVirtual(destPath)) return;
     if (paths.includes(destPath)) return;
-    if (!copy && paths.every((p) => parentOf(p) === destPath)) return;
+    let shouldCopy = copy;
+    if (!copy && !forceMove) {
+      const sameFs = await api.sameFilesystem(paths[0], destPath).catch(() => true);
+      if (!sameFs) shouldCopy = true;
+    }
+    if (!shouldCopy && paths.every((p) => parentOf(p) === destPath)) return;
     try {
-      if (copy) {
+      if (shouldCopy) {
         await api.copyEntries(paths, destPath);
         notify(t("itemsCopiedToast", { count: paths.length }));
       } else {
@@ -1749,7 +1759,7 @@ export default function App() {
         onClose={closeTab}
         onNew={newTab}
         onReorder={reorderTabs}
-        onDropOnPath={(dest, copy, dt) => void handleDropOnPath(dest, copy, dt)}
+        onDropOnPath={(dest, copy, dt, forceMove) => void handleDropOnPath(dest, copy, dt, forceMove)}
       />
       <TopBar
         home={home}
@@ -1785,7 +1795,7 @@ export default function App() {
         onUp={goUp}
         onRefresh={refreshAll}
         onNavigate={(p) => void onBreadcrumbNavigate(p)}
-        onDropOnPath={(dest, copy, dt) => void handleDropOnPath(dest, copy, dt)}
+        onDropOnPath={(dest, copy, dt, forceMove) => void handleDropOnPath(dest, copy, dt, forceMove)}
         onSearch={(v) => updateActiveTab((t) => ({ ...t, search: v }))}
         onSearchScope={setSearchScope}
         onNewFolder={() => canWrite && setDialog({ type: "newFolder", parent: activeCol.path })}
@@ -1809,7 +1819,7 @@ export default function App() {
           onNavigate={(p) => void navigateTo(p)}
           onUnpin={(p) => void togglePin(p)}
           onEject={(mp) => void ejectDrive(mp)}
-          onDropOnPath={(dest, copy, dt) => void handleDropOnPath(dest, copy, dt)}
+          onDropOnPath={(dest, copy, dt, forceMove) => void handleDropOnPath(dest, copy, dt, forceMove)}
           onDropToTrash={() => void handleDropToTrash()}
           onDropToPin={() => void handleDropToPin()}
           onSelectTag={(tagId) => void navigateTo(`cascade://tag/${tagId}`)}
@@ -1896,7 +1906,7 @@ export default function App() {
                 onContext={openContext}
                 onFocusColumn={(ci) => updateActiveTab((t) => ({ ...t, activeIndex: ci }))}
                 onDragStart={handleDragStart}
-                onDropOnPath={(dest, copy, dt) => void handleDropOnPath(dest, copy, dt)}
+                onDropOnPath={(dest, copy, dt, forceMove) => void handleDropOnPath(dest, copy, dt, forceMove)}
               />
             ) : viewMode === "gallery" ? (
               activeCol && (
@@ -1915,7 +1925,7 @@ export default function App() {
                   onContext={openContext}
                   onQuickLook={() => setQuickLook(true)}
                   onDragStart={handleDragStart}
-                  onDropOnPath={(dest, copy, dt) => void handleDropOnPath(dest, copy, dt)}
+                  onDropOnPath={(dest, copy, dt, forceMove) => void handleDropOnPath(dest, copy, dt, forceMove)}
                   onStep={(delta) => stepSelection(delta)}
                 />
               )
@@ -1939,7 +1949,7 @@ export default function App() {
                   onOpen={openEntry}
                   onContext={openContext}
                   onDragStart={handleDragStart}
-                  onDropOnPath={(dest, copy, dt) => void handleDropOnPath(dest, copy, dt)}
+                  onDropOnPath={(dest, copy, dt, forceMove) => void handleDropOnPath(dest, copy, dt, forceMove)}
                 />
               )
             )}

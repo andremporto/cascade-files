@@ -31,7 +31,7 @@ interface Props {
   onOpen: (entry: FileEntry) => void;
   onContext: (e: React.MouseEvent, entry: FileEntry | null, columnPath: string) => void;
   onDragStart: (e: React.DragEvent, entry: FileEntry, col: ColumnData) => void;
-  onDropOnPath: (destPath: string, copy: boolean, dt?: DataTransfer) => void;
+  onDropOnPath: (destPath: string, copy: boolean, dt?: DataTransfer, forceMove?: boolean) => void;
 }
 
 export function TraditionalView(p: Props) {
@@ -95,7 +95,7 @@ export function TraditionalView(p: Props) {
       ev.preventDefault();
       ev.stopPropagation();
       setDropTarget(null);
-      p.onDropOnPath(e.path, ev.ctrlKey, ev.dataTransfer);
+      p.onDropOnPath(e.path, ev.ctrlKey, ev.dataTransfer, ev.shiftKey);
     },
   });
 
@@ -138,7 +138,7 @@ export function TraditionalView(p: Props) {
       onDrop={(ev) => {
         ev.preventDefault();
         setDropTarget(null);
-        if (!isVirtualCol) p.onDropOnPath(p.column.path, ev.ctrlKey, ev.dataTransfer);
+        if (!isVirtualCol) p.onDropOnPath(p.column.path, ev.ctrlKey, ev.dataTransfer, ev.shiftKey);
       }}
     >
       {p.mode === "list" && (

@@ -19,7 +19,7 @@ interface Props {
   onNavigate: (path: string) => void;
   onUnpin: (path: string) => void;
   onEject: (mountPoint: string) => void;
-  onDropOnPath: (destPath: string, copy: boolean, dt?: DataTransfer) => void;
+  onDropOnPath: (destPath: string, copy: boolean, dt?: DataTransfer, forceMove?: boolean) => void;
   onDropToTrash: () => void;
   onDropToPin: () => void;
   onSelectTag: (tagId: string) => void;
@@ -46,7 +46,11 @@ export function Sidebar(p: Props) {
     };
   }, []);
 
-  const dropProps = (id: string, onDrop: (copy: boolean, dt: DataTransfer) => void, disabled = false) => ({
+  const dropProps = (
+    id: string,
+    onDrop: (copy: boolean, dt: DataTransfer, forceMove: boolean) => void,
+    disabled = false,
+  ) => ({
     onDragOver: (e: React.DragEvent) => {
       if (disabled) return;
       e.preventDefault();
@@ -64,7 +68,7 @@ export function Sidebar(p: Props) {
       e.preventDefault();
       e.stopPropagation();
       setDropId(null);
-      onDrop(e.ctrlKey, e.dataTransfer);
+      onDrop(e.ctrlKey, e.dataTransfer, e.shiftKey);
     },
   });
 
@@ -121,9 +125,9 @@ export function Sidebar(p: Props) {
             undefined,
             dropProps(
               pl.id,
-              (copy, dt) => {
+              (copy, dt, forceMove) => {
                 if (pl.kind === "trash") p.onDropToTrash();
-                else if (pl.kind === "standard") p.onDropOnPath(pl.path, copy, dt);
+                else if (pl.kind === "standard") p.onDropOnPath(pl.path, copy, dt, forceMove);
               },
               pl.kind === "recent",
             ),
@@ -156,7 +160,9 @@ export function Sidebar(p: Props) {
             >
               <X size={12} />
             </button>,
-            dropProps("pin" + path, (copy, dt) => p.onDropOnPath(path, copy, dt)),
+            dropProps("pin" + path, (copy, dt, forceMove) =>
+              p.onDropOnPath(path, copy, dt, forceMove),
+            ),
           );
         })}
       </div>
@@ -180,7 +186,9 @@ export function Sidebar(p: Props) {
                 avail: formatBytes(d.availBytes, lang),
                 total: formatBytes(d.totalBytes, lang),
               })}
-              {...dropProps(key, (copy, dt) => p.onDropOnPath(d.mountPoint, copy, dt))}
+              {...dropProps(key, (copy, dt, forceMove) =>
+                p.onDropOnPath(d.mountPoint, copy, dt, forceMove),
+              )}
             >
               <HardDrive size={15} strokeWidth={1.8} />
               <div className="drive-main">
@@ -218,7 +226,9 @@ export function Sidebar(p: Props) {
             <Network size={15} strokeWidth={1.8} />,
             n.name,
             <span className="badge">{n.protocol}</span>,
-            dropProps("net" + n.path, (copy, dt) => p.onDropOnPath(n.path, copy, dt)),
+            dropProps("net" + n.path, (copy, dt, forceMove) =>
+              p.onDropOnPath(n.path, copy, dt, forceMove),
+            ),
           ),
         )}
       </div>

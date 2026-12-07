@@ -70,7 +70,7 @@ interface Props {
   onUp: () => void;
   onRefresh: () => void;
   onNavigate: (path: string) => void;
-  onDropOnPath: (destPath: string, copy: boolean, dt?: DataTransfer) => void;
+  onDropOnPath: (destPath: string, copy: boolean, dt?: DataTransfer, forceMove?: boolean) => void;
   onSearch: (v: string) => void;
   onSearchScope: (s: SearchScope) => void;
   onNewFolder: () => void;
@@ -257,7 +257,7 @@ export function TopBar(p: Props) {
                       if (virtual) return;
                       e.preventDefault();
                       setDropPath(null);
-                      p.onDropOnPath(c.path, e.ctrlKey, e.dataTransfer);
+                      p.onDropOnPath(c.path, e.ctrlKey, e.dataTransfer, e.shiftKey);
                     }}
                   >
                     {c.label}

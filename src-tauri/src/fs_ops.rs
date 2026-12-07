@@ -975,6 +975,32 @@ pub(crate) fn move_entries_sync(
     Ok(out)
 }
 
+fn same_filesystem_sync(source: &Path, dest: &Path) -> Result<bool, String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let src_dev = fs::symlink_metadata(source)
+            .map_err(|e| e.to_string())?
+            .dev();
+        let dst_dev = fs::metadata(dest).map_err(|e| e.to_string())?.dev();
+        Ok(src_dev == dst_dev)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (source, dest);
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+pub async fn same_filesystem(source: String, dest: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        same_filesystem_sync(Path::new(&source), Path::new(&dest))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn move_entries(
     app: tauri::AppHandle,
@@ -1673,6 +1699,22 @@ mod tests {
         assert_eq!(blocks[2].kind, "list");
         assert_eq!(blocks[3].kind, "table");
         assert_eq!(blocks[3].rows.as_ref().unwrap()[1], vec!["A2", "B2"]);
+    }
+
+    #[test]
+    fn same_filesystem_detects_same_and_cross_device() {
+        let d1 = std::env::temp_dir().join(format!("cascade-fsdev-1-{}", std::process::id()));
+        let d2 = std::env::temp_dir().join(format!("cascade-fsdev-2-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d1);
+        let _ = fs::remove_dir_all(&d2);
+        fs::create_dir_all(&d1).unwrap();
+        fs::create_dir_all(&d2).unwrap();
+        assert_eq!(same_filesystem_sync(&d1, &d2).unwrap(), true);
+        if Path::new("/proc").exists() {
+            assert_eq!(same_filesystem_sync(Path::new("/"), Path::new("/proc")).unwrap(), false);
+        }
+        let _ = fs::remove_dir_all(&d1);
+        let _ = fs::remove_dir_all(&d2);
     }
 
     #[test]

@@ -22,7 +22,7 @@ interface Props {
   onContext: (e: React.MouseEvent, entry: FileEntry | null, columnPath: string) => void;
   onFocusColumn: (colIndex: number) => void;
   onDragStart: (e: React.DragEvent, entry: FileEntry, col: ColumnData) => void;
-  onDropOnPath: (destPath: string, copy: boolean, dt?: DataTransfer) => void;
+  onDropOnPath: (destPath: string, copy: boolean, dt?: DataTransfer, forceMove?: boolean) => void;
 }
 
 const DEFAULT_WIDTH = 250;
@@ -272,7 +272,7 @@ export function MillerColumns({
               onDrop={(e) => {
                 e.preventDefault();
                 setDropTarget(null);
-                if (!isVirtualCol) onDropOnPath(col.path, e.ctrlKey, e.dataTransfer);
+                if (!isVirtualCol) onDropOnPath(col.path, e.ctrlKey, e.dataTransfer, e.shiftKey);
               }}
             >
             {visible.length === 0 && (
@@ -323,7 +323,7 @@ export function MillerColumns({
                     e.preventDefault();
                     e.stopPropagation();
                     setDropTarget(null);
-                    onDropOnPath(entry.path, e.ctrlKey, e.dataTransfer);
+                    onDropOnPath(entry.path, e.ctrlKey, e.dataTransfer, e.shiftKey);
                   }}
                 >
                   <FileIcon

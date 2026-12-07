@@ -1,6 +1,6 @@
 [package]
 name = "cascade-files"
-version = "0.2.2"
+version = "0.2.3"
 description = "Gerenciador de arquivos em colunas estilo Finder"
 authors = ["André Porto"]
 license = "MIT"
