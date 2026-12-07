@@ -46,9 +46,17 @@ if (!meta.includes(`version="${ver}"`)) {
   );
   fs.writeFileSync(metaPath, meta);
 }
+
+for (const name of ["README.md", "README.pt-BR.md", "README.es.md", "README.zh-CN.md", "README.ru.md"]) {
+  const readmePath = path.join(root, name);
+  if (fs.existsSync(readmePath)) {
+    const updated = fs.readFileSync(readmePath, "utf8").replace(/Cascade_\d+\.\d+\.\d+_/g, `Cascade_${ver}_`);
+    fs.writeFileSync(readmePath, updated);
+  }
+}
 ' "$ROOT_DIR" "$VERSION" "$TODAY"
 
-echo "Versão atualizada para $VERSION em package.json, Cargo.toml, tauri.conf.json e metainfo.xml."
+echo "Versão atualizada para $VERSION em package.json, Cargo.toml, tauri.conf.json, metainfo.xml e READMEs."
 echo ""
 echo "Próximos passos:"
 echo "  git diff"
