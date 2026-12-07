@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🗂️ Cascade
+<img src="src-tauri/icons/128x128@2x.png" alt="Cascade" width="76" />
+
+# Cascade
 ### 面向 Linux 的 Finder 风格分栏（Miller Columns）文件管理器
 
 <p align="center">

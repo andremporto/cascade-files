@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🗂️ Cascade
+<img src="src-tauri/icons/128x128@2x.png" alt="Cascade" width="76" />
+
+# Cascade
 ### Finder-Inspired Miller Columns File Manager for Linux
 
 <p align="center">
