@@ -60,6 +60,11 @@
     <binary>cascade-files</binary>
   </provides>
   <releases>
+    <release version="0.2.2" date="2026-12-07">
+      <description>
+        <p>Animated HDD platter scanning loader and cleaner loading state in Storage Overview.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-07">
       <description>
         <p>Translate the root File System drive label across all 5 languages, harden KDE Plasma window-control contrast detection, and fix AppImage audio/video freeze on Arch/CachyOS.</p>
