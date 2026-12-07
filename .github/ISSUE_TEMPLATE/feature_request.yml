@@ -1,0 +1,28 @@
+name: Feature Request
+description: Suggest an improvement or new feature for Cascade
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make Cascade better? Describe it below!
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Description
+      description: What would you like Cascade to do?
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Why is this useful?
+      description: Describe the workflow or problem this solves.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or References (Optional)
+      description: Mention any Finder / Linux file manager behavior or shortcuts for inspiration.
