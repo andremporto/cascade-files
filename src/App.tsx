@@ -43,10 +43,16 @@ import type {
   TransferProgress,
   TagsStore,
   ThemePreference,
+  ResolvedStyle,
+  StylePreference,
   UpdateInfo,
   ViewMode,
 } from "./types/files";
 import { parentOf, sortEntries } from "./utils/format";
+import { ZOOM_DEFAULT, clampZoom, readStoredZoom } from "./utils/zoom";
+import { SYSTEM_ICON_NAMES, SystemIconsProvider, specialFoldersFromPlaces, type SystemIcons } from "./utils/systemIcons";
+import { resetThemeFileIcons } from "./utils/iconCache";
+import { applyPaletteVars, paletteCssVars } from "./utils/themePalette";
 import "./App.css";
 
 const isVirtual = (p: string) => p.startsWith("cascade://");
@@ -67,6 +73,22 @@ const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 function readStoredThemePref(): ThemePreference {
   const v = localStorage.getItem("cascade-theme-pref");
   return v === "system" || v === "light" || v === "dark" ? v : "system";
+}
+
+function readStoredStylePref(): StylePreference {
+  const v = localStorage.getItem("cascade-style-pref");
+  // The former GNOME and Plasma choices are now part of Match desktop.
+  return v === "cascade" ? "cascade" : "system";
+}
+
+/** null = automatic (on for COSMIC, whose desktop style is frosted glass). */
+function readStoredGlassPref(): boolean | null {
+  const v = localStorage.getItem("cascade-glass");
+  return v === "on" ? true : v === "off" ? false : null;
+}
+
+function readStoredSystemIconsPref(): boolean {
+  return localStorage.getItem("cascade-system-icons") !== "off";
 }
 
 function readStoredLangPref(): LanguagePreference {
@@ -97,12 +119,24 @@ export default function App() {
   const [showHidden, setShowHidden] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
   const [themePref, setThemePref] = useState<ThemePreference>(readStoredThemePref);
+  const [stylePref, setStylePref] = useState<StylePreference>(readStoredStylePref);
+  const [glassPref, setGlassPref] = useState<boolean | null>(readStoredGlassPref);
+  const [glassSupported, setGlassSupported] = useState(false);
+  const [systemIconsPref, setSystemIconsPref] = useState<boolean>(readStoredSystemIconsPref);
+  const [systemIconUrls, setSystemIconUrls] = useState<Record<string, string>>({});
+  const [specialFolders, setSpecialFolders] = useState<Record<string, string>>({});
   const [langPref, setLangPref] = useState<LanguagePreference>(readStoredLangPref);
   const [systemPrefs, setSystemPrefs] = useState<SystemPreferences>({
     colorScheme: "unknown",
     locale: null,
     isFlatpak: false,
     appVersion: "0.2.0",
+    desktop: "other",
+    accentColor: null,
+    uiFont: null,
+    iconTheme: null,
+    paletteLight: null,
+    paletteDark: null,
   });
   const [systemPrefsLoaded, setSystemPrefsLoaded] = useState(false);
   const [mediaDark, setMediaDark] = useState<boolean>(() =>
@@ -131,10 +165,7 @@ export default function App() {
   const [cleanerResult, setCleanerResult] = useState<CleanerResult | null>(null);
   const [pathEditTrigger, setPathEditTrigger] = useState(0);
   const [sort, setSort] = useState<SortState>({ key: "name", asc: true });
-  const [iconScale, setIconScale] = useState<number>(() => {
-    const n = Number(localStorage.getItem("cascade-icon-scale"));
-    return Number.isFinite(n) && n >= 0 && n <= 3 ? n : 1;
-  });
+  const [iconScale, setIconScale] = useState<number>(readStoredZoom);
   const [fontSize, setFontSize] = useState<number>(() => {
     const n = Number(localStorage.getItem("cascade-font-size"));
     return Number.isFinite(n) && n >= 11 && n <= 18 ? n : 13;
@@ -180,14 +211,29 @@ export default function App() {
 
   const home = places.find((p) => p.id === "home")?.path ?? "/";
 
-  const resolvedTheme: ResolvedTheme =
-    themePref === "system"
-      ? systemPrefs.colorScheme !== "unknown"
-        ? systemPrefs.colorScheme
-        : mediaDark
-          ? "dark"
-          : "light"
-      : themePref;
+  const systemTheme: ResolvedTheme =
+    systemPrefs.colorScheme !== "unknown"
+      ? systemPrefs.colorScheme
+      : mediaDark
+        ? "dark"
+        : "light";
+  const resolvedTheme: ResolvedTheme = themePref === "system" ? systemTheme : themePref;
+
+  // The desktop switched between light and dark: follow it again, even after
+  // a manual pick with the top bar's light/dark button.
+  const lastSystemTheme = useRef<ResolvedTheme | null>(null);
+  useEffect(() => {
+    if (!systemPrefsLoaded) return;
+    if (lastSystemTheme.current !== null && lastSystemTheme.current !== systemTheme) {
+      setThemePref("system");
+    }
+    lastSystemTheme.current = systemTheme;
+  }, [systemTheme, systemPrefsLoaded]);
+
+  // Match desktop: the user's own colors (below) on Plasma's shapes under KDE
+  // and on GNOME's everywhere else; the built-in colors fill what a theme lacks.
+  const resolvedStyle: ResolvedStyle =
+    stylePref === "cascade" ? "cascade" : systemPrefs.desktop === "kde" ? "breeze" : "adwaita";
 
   const resolvedLang = useMemo(
     () => resolveLanguage(langPref, systemPrefs.locale),
@@ -1315,8 +1361,25 @@ export default function App() {
   }, [viewMode]);
 
   useEffect(() => {
-    localStorage.setItem("cascade-icon-scale", String(iconScale));
+    localStorage.setItem("cascade-zoom", String(iconScale));
   }, [iconScale]);
+
+  // Ctrl+wheel zooms icons (touchpad pinch arrives the same way). Small
+  // deltas are accumulated so a touchpad does not jump several levels.
+  useEffect(() => {
+    let acc = 0;
+    const onWheel = (ev: WheelEvent) => {
+      if (!ev.ctrlKey) return;
+      ev.preventDefault();
+      acc += ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaY;
+      if (Math.abs(acc) < 50) return;
+      const step = acc < 0 ? 1 : -1;
+      acc = 0;
+      setIconScale((z) => clampZoom(z + step));
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, []);
 
   useEffect(() => {
     document.documentElement.style.setProperty("--ui-font-size", `${fontSize}px`);
@@ -1337,7 +1400,140 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = resolvedTheme;
     localStorage.setItem("cascade-theme-pref", themePref);
+    // Resolved value, read by main.tsx before first paint to avoid a flash.
+    localStorage.setItem("cascade-theme", resolvedTheme);
   }, [resolvedTheme, themePref]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.style = resolvedStyle;
+    localStorage.setItem("cascade-style-pref", stylePref);
+    localStorage.setItem("cascade-style", resolvedStyle);
+    // Match desktop follows the user's theme colors and accent; Cascade keeps its own.
+    const palette =
+      resolvedStyle === "cascade"
+        ? null
+        : resolvedTheme === "dark"
+          ? systemPrefs.paletteDark
+          : systemPrefs.paletteLight;
+    applyPaletteVars(root, paletteCssVars(palette));
+    const accent = systemPrefs.accentColor ?? palette?.accent ?? null;
+    if (resolvedStyle !== "cascade" && accent) {
+      root.style.setProperty("--sys-accent", accent);
+    } else {
+      root.style.removeProperty("--sys-accent");
+    }
+    // Desktop styles use the desktop's own UI font through fontconfig, so text
+    // is hinted like native apps (the bundled Inter web font renders softer).
+    if (resolvedStyle !== "cascade" && systemPrefs.uiFont) {
+      root.style.setProperty("--font", `"${systemPrefs.uiFont}", system-ui, sans-serif`);
+    } else {
+      root.style.removeProperty("--font");
+    }
+  }, [
+    resolvedStyle,
+    resolvedTheme,
+    stylePref,
+    systemPrefs.accentColor,
+    systemPrefs.uiFont,
+    systemPrefs.paletteLight,
+    systemPrefs.paletteDark,
+  ]);
+
+  const glassEnabled = glassPref ?? systemPrefs.desktop === "cosmic";
+
+  useEffect(() => {
+    if (glassPref === null) localStorage.removeItem("cascade-glass");
+    else localStorage.setItem("cascade-glass", glassPref ? "on" : "off");
+  }, [glassPref]);
+
+  // Compositor blur behind the window; the CSS turns translucent only when the
+  // compositor actually blurs, so unsupported desktops keep a solid window.
+  useEffect(() => {
+    if (!systemPrefsLoaded) return;
+    const root = document.documentElement;
+    const radius =
+      parseFloat(getComputedStyle(root).getPropertyValue("--window-radius")) || 12;
+    let cancelled = false;
+    api
+      .setWindowGlass(glassEnabled, Math.round(radius))
+      .then((status) => {
+        if (cancelled) return;
+        setGlassSupported(status.supported);
+        if (status.active) root.dataset.glass = "true";
+        else delete root.dataset.glass;
+      })
+      .catch(() => {
+        if (!cancelled) delete root.dataset.glass;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [glassEnabled, resolvedStyle, systemPrefsLoaded]);
+
+  useEffect(() => {
+    localStorage.setItem("cascade-system-icons", systemIconsPref ? "on" : "off");
+  }, [systemIconsPref]);
+
+  // The Cascade style means Cascade's own icons; Match desktop uses the theme's.
+  const systemIconsActive = systemIconsPref && stylePref !== "cascade";
+  // Icons from the user's icon theme. The backend points GTK at the desktop's
+  // theme before answering, so file-type icons follow it too.
+  const prevIconTheme = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!systemPrefsLoaded) return;
+    if (prevIconTheme.current !== undefined && prevIconTheme.current !== systemPrefs.iconTheme) {
+      resetThemeFileIcons();
+    }
+    prevIconTheme.current = systemPrefs.iconTheme;
+    if (!systemIconsActive) return;
+    let cancelled = false;
+    api
+      .resolveNamedIcons(SYSTEM_ICON_NAMES)
+      .then((urls) => {
+        if (!cancelled) setSystemIconUrls(urls);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [systemPrefsLoaded, systemIconsActive, systemPrefs.iconTheme]);
+
+  const systemIcons: SystemIcons = useMemo(
+    () => ({
+      enabled: systemIconsActive,
+      cascadeIcons: stylePref === "cascade",
+      urls: systemIconUrls,
+      specialFolders: { ...specialFoldersFromPlaces(places), ...specialFolders },
+    }),
+    [systemIconsActive, stylePref, systemIconUrls, places, specialFolders],
+  );
+
+  useEffect(() => {
+    api.getSpecialFolders().then(setSpecialFolders).catch(() => {});
+  }, []);
+
+  // Desktops that do not announce changes (COSMIC, XFCE): re-read the
+  // appearance when the window regains focus.
+  useEffect(() => {
+    const onFocus = () => {
+      api
+        .getSystemPreferences()
+        .then((prefs) => setSystemPrefs(prefs))
+        .catch(() => {});
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
+  useEffect(() => {
+    const unlisten = listen<SystemPreferences>("system-appearance-changed", (ev) => {
+      setSystemPrefs(ev.payload);
+    });
+    return () => {
+      unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
     localStorage.setItem("cascade-lang-pref", langPref);
@@ -1649,20 +1845,19 @@ export default function App() {
         });
         return;
       }
-      if (ctrl && (ev.key === "=" || ev.key === "+")) {
-        ev.preventDefault();
-        setFontSize((f) => Math.min(18, f + 1));
-        return;
-      }
-      if (ctrl && ev.key === "-") {
-        ev.preventDefault();
-        setFontSize((f) => Math.max(11, f - 1));
-        return;
-      }
-      if (ctrl && ev.key === "0") {
-        ev.preventDefault();
-        setFontSize(13);
-        return;
+      // Icon zoom, as in Dolphin: Ctrl + / Ctrl - with or without Shift
+      // (Ctrl+Shift+= types "+"), by key or physical key for any layout.
+      if (ctrl && !ev.altKey) {
+        const zoomIn =
+          ev.key === "+" || ev.key === "=" || ev.code === "Equal" || ev.code === "NumpadAdd";
+        const zoomOut =
+          ev.key === "-" || ev.key === "_" || ev.code === "Minus" || ev.code === "NumpadSubtract";
+        const zoomReset = !ev.shiftKey && (ev.key === "0" || ev.code === "Numpad0");
+        if (zoomIn || zoomOut || zoomReset) {
+          ev.preventDefault();
+          setIconScale((z) => (zoomReset ? ZOOM_DEFAULT : clampZoom(z + (zoomIn ? 1 : -1))));
+          return;
+        }
       }
       if (ctrl && (ev.key === "1" || ev.key === "2" || ev.key === "3" || ev.key === "4")) {
         ev.preventDefault();
@@ -1784,6 +1979,7 @@ export default function App() {
 
   return (
     <I18nProvider lang={resolvedLang}>
+      <SystemIconsProvider value={systemIcons}>
     <div className="app">
       <TabBar
         tabs={tabs}
@@ -1807,6 +2003,7 @@ export default function App() {
         showPreview={showPreview}
         theme={resolvedTheme}
         themePref={themePref}
+        stylePref={stylePref}
         langPref={langPref}
         appVersion={systemPrefs.appVersion}
         isFlatpak={systemPrefs.isFlatpak}
@@ -1837,8 +2034,18 @@ export default function App() {
         onNewFolder={() => canWrite && setDialog({ type: "newFolder", parent: activeCol.path })}
         onToggleHidden={() => setShowHidden((v) => !v)}
         onTogglePreview={() => setShowPreview((v) => !v)}
-        onToggleTheme={() => setThemePref(resolvedTheme === "dark" ? "light" : "dark")}
+        onToggleTheme={() => {
+          const next = resolvedTheme === "dark" ? "light" : "dark";
+          // back to the desktop's own mode: follow the desktop again
+          setThemePref(next === systemTheme ? "system" : next);
+        }}
         onThemePref={setThemePref}
+        onStylePref={setStylePref}
+        glassSupported={glassSupported}
+        glassEnabled={glassEnabled}
+        onToggleGlass={() => setGlassPref(!glassEnabled)}
+        systemIcons={systemIconsPref}
+        onToggleSystemIcons={() => setSystemIconsPref((v) => !v)}
         onLangPref={setLangPref}
         onCheckUpdates={() => void handleManualUpdateCheck()}
       />
@@ -2045,6 +2252,8 @@ export default function App() {
         clipboard={clipboard}
         space={space}
         availableUpdate={availableUpdate}
+        zoom={iconScale}
+        onZoom={setIconScale}
         onOpenUpdate={() => availableUpdate && openUpdateUrl(availableUpdate.releaseUrl)}
         onDismissUpdate={() => {
           if (availableUpdate) {
@@ -2117,6 +2326,7 @@ export default function App() {
       )}
       {toast && <div className="toast">{toast}</div>}
     </div>
+      </SystemIconsProvider>
     </I18nProvider>
   );
 }

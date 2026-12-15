@@ -98,17 +98,64 @@ fn parse_user_dirs(home: &Path) -> HashMap<String, String> {
     map
 }
 
-fn xdg_dir(dirs_map: &HashMap<String, String>, key: &str, name: &str, fallback: &str) -> String {
+/// An XDG user folder, or `None` when the user turned it off (set it to the
+/// home folder itself, as the XDG spec allows; file managers then hide it).
+/// A folder that is not configured at all is the usual `~/<fallback>`:
+/// `xdg-user-dir` answers the home folder for those, which would make the
+/// place a second Home.
+fn xdg_dir(
+    dirs_map: &HashMap<String, String>,
+    key: &str,
+    name: &str,
+    fallback: &str,
+) -> Option<String> {
+    let home = home_dir();
+    let is_home = |p: &str| Path::new(p.trim_end_matches('/')) == home.as_path() || p == "/";
     if let Some(p) = dirs_map.get(key) {
-        return p.clone();
+        return (!is_home(p)).then(|| p.clone());
     }
-    host_command("xdg-user-dir")
+    let fallback = || home.join(fallback).to_string_lossy().to_string();
+    let found = host_command("xdg-user-dir")
         .arg(name)
         .output()
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| home_dir().join(fallback).to_string_lossy().to_string())
+        .filter(|s| !s.is_empty() && !is_home(s));
+    Some(found.unwrap_or_else(fallback))
+}
+
+/// XDG user folders (localized paths from user-dirs.dirs) → freedesktop icon
+/// names, so special folders get their themed icons in every view.
+#[tauri::command]
+pub async fn get_special_folders() -> Result<HashMap<String, String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let home = home_dir();
+        let map = parse_user_dirs(&home);
+        let mut out = HashMap::new();
+        out.insert(home.to_string_lossy().to_string(), "user-home".to_string());
+        for (key, fallback, icon) in [
+            ("XDG_DESKTOP_DIR", "Desktop", "user-desktop"),
+            ("XDG_DOCUMENTS_DIR", "Documents", "folder-documents"),
+            ("XDG_DOWNLOAD_DIR", "Downloads", "folder-download"),
+            ("XDG_MUSIC_DIR", "Music", "folder-music"),
+            ("XDG_PICTURES_DIR", "Pictures", "folder-pictures"),
+            ("XDG_VIDEOS_DIR", "Videos", "folder-videos"),
+            ("XDG_TEMPLATES_DIR", "Templates", "folder-templates"),
+            ("XDG_PUBLICSHARE_DIR", "Public", "folder-publicshare"),
+        ] {
+            let path = map
+                .get(key)
+                .cloned()
+                .unwrap_or_else(|| home.join(fallback).to_string_lossy().to_string());
+            // A disabled XDG dir points at $HOME itself: keep the home icon.
+            if Path::new(&path) != home.as_path() {
+                out.insert(path, icon.to_string());
+            }
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -123,16 +170,22 @@ pub async fn get_sidebar_places() -> Result<Vec<SidebarPlace>, String> {
             icon: icon.into(),
             kind: kind.into(),
         };
-        Ok(vec![
-            p("home", "Pasta pessoal", home.to_string_lossy().to_string(), "home", "standard"),
-            p("recent", "Recentes", RECENT_PATH.into(), "clock", "recent"),
-            p("documents", "Documentos", xdg_dir(&map, "XDG_DOCUMENTS_DIR", "DOCUMENTS", "Documents"), "file-text", "standard"),
-            p("pictures", "Imagens", xdg_dir(&map, "XDG_PICTURES_DIR", "PICTURES", "Pictures"), "image", "standard"),
-            p("music", "Músicas", xdg_dir(&map, "XDG_MUSIC_DIR", "MUSIC", "Music"), "music", "standard"),
-            p("videos", "Vídeos", xdg_dir(&map, "XDG_VIDEOS_DIR", "VIDEOS", "Videos"), "film", "standard"),
-            p("downloads", "Downloads", xdg_dir(&map, "XDG_DOWNLOAD_DIR", "DOWNLOAD", "Downloads"), "download", "standard"),
-            p("trash", "Lixeira", TRASH_PATH.into(), "trash", "trash"),
-        ])
+        let user = |id: &str, name: &str, key: &str, xdg: &str, fallback: &str, icon: &str| {
+            xdg_dir(&map, key, xdg, fallback).map(|path| p(id, name, path, icon, "standard"))
+        };
+        Ok([
+            Some(p("home", "Pasta pessoal", home.to_string_lossy().to_string(), "home", "standard")),
+            Some(p("recent", "Recentes", RECENT_PATH.into(), "clock", "recent")),
+            user("documents", "Documentos", "XDG_DOCUMENTS_DIR", "DOCUMENTS", "Documents", "file-text"),
+            user("pictures", "Imagens", "XDG_PICTURES_DIR", "PICTURES", "Pictures", "image"),
+            user("music", "Músicas", "XDG_MUSIC_DIR", "MUSIC", "Music", "music"),
+            user("videos", "Vídeos", "XDG_VIDEOS_DIR", "VIDEOS", "Videos", "film"),
+            user("downloads", "Downloads", "XDG_DOWNLOAD_DIR", "DOWNLOAD", "Downloads", "download"),
+            Some(p("trash", "Lixeira", TRASH_PATH.into(), "trash", "trash")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -879,7 +932,7 @@ pub async fn get_system_clipboard(app: tauri::AppHandle) -> Result<SystemClipboa
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn base64_encode(input: &[u8]) -> String {
+pub(crate) fn base64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
@@ -905,6 +958,16 @@ fn base64_encode(input: &[u8]) -> String {
 
 #[cfg(target_os = "linux")]
 static MIME_ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+
+/// Forgets resolved file-type icons, e.g. after the icon theme changed.
+#[cfg(target_os = "linux")]
+pub(crate) fn clear_mime_icon_cache() {
+    if let Some(cache) = MIME_ICON_CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.clear();
+        }
+    }
+}
 
 #[tauri::command]
 pub async fn resolve_mime_icons(
@@ -1535,7 +1598,7 @@ fn load_css_with_imports(path: &Path) -> Option<(String, PathBuf)> {
 }
 
 #[cfg(target_os = "linux")]
-fn read_gsetting(schema: &str, key: &str) -> Option<String> {
+pub(crate) fn read_gsetting(schema: &str, key: &str) -> Option<String> {
     let out = host_command("gsettings")
         .args(["get", schema, key])
         .output()
@@ -1718,36 +1781,274 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
     }
 }
 
-fn detect_system_color_scheme() -> String {
+/// `gdbus` run inside our own environment (the Flatpak sandbox can talk to the
+/// portal directly). Under AppImage the bundled library paths are stripped so
+/// the host binary does not load the AppImage's libraries.
+#[cfg(target_os = "linux")]
+fn gdbus_command() -> Command {
+    let mut c = Command::new("gdbus");
+    if std::env::var_os("APPIMAGE").is_some() {
+        sanitize_appimage_env(&mut c);
+    }
+    c
+}
+
+#[cfg(target_os = "linux")]
+fn read_portal_appearance(key: &str) -> Option<String> {
+    let out = gdbus_command()
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.portal.Desktop",
+            "--object-path",
+            "/org/freedesktop/portal/desktop",
+            "--method",
+            "org.freedesktop.portal.Settings.Read",
+            "org.freedesktop.appearance",
+            key,
+        ])
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Parses the portal's `accent-color` reply, e.g. `(<<(0.24, 0.68, 0.91)>>,)`.
+/// Values outside 0..=1 mean "no accent set".
+#[cfg(target_os = "linux")]
+fn parse_portal_accent_color(stdout: &str) -> Option<String> {
+    let nums: Vec<f64> = stdout
+        .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == 'e'))
+        .filter_map(|t| t.parse::<f64>().ok())
+        .collect();
+    if nums.len() < 3 {
+        return None;
+    }
+    let rgb = &nums[nums.len() - 3..];
+    if rgb.iter().any(|v| !(0.0..=1.0).contains(v)) {
+        return None;
+    }
+    let to8 = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    Some(format!("#{:02x}{:02x}{:02x}", to8(rgb[0]), to8(rgb[1]), to8(rgb[2])))
+}
+
+/// Maps GNOME 47+ `accent-color` names to libadwaita's accent colors.
+#[cfg(target_os = "linux")]
+fn gnome_accent_hex(name: &str) -> Option<&'static str> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "blue" => "#3584e4",
+        "teal" => "#2190a4",
+        "green" => "#3a944a",
+        "yellow" => "#c88800",
+        "orange" => "#ed5b00",
+        "red" => "#e62d42",
+        "pink" => "#d56199",
+        "purple" => "#9141ac",
+        "slate" => "#6f8396",
+        _ => return None,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn parse_kdeglobals_accent_color(content: &str) -> Option<String> {
+    let mut section = String::new();
+    let mut accent: Option<String> = None;
+    let mut selection: Option<String> = None;
+    for raw in content.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].to_ascii_lowercase();
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let rgb: Vec<u8> = v.split(',').filter_map(|p| p.trim().parse::<u8>().ok()).collect();
+        if rgb.len() < 3 {
+            continue;
+        }
+        let hex = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+        let key = k.trim();
+        if section == "general" && key.eq_ignore_ascii_case("AccentColor") {
+            accent = Some(hex);
+        } else if section == "colors:selection" && key.eq_ignore_ascii_case("BackgroundNormal") {
+            selection = Some(hex);
+        }
+    }
+    accent.or(selection)
+}
+
+fn detect_system_accent_color() -> Option<String> {
     #[cfg(not(target_os = "linux"))]
     {
+        None
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(c) = read_portal_appearance("accent-color")
+            .as_deref()
+            .and_then(parse_portal_accent_color)
+        {
+            return Some(c);
+        }
+        if detect_desktop() == "kde" {
+            if let Some(c) = fs::read_to_string(home_dir().join(".config/kdeglobals"))
+                .ok()
+                .as_deref()
+                .and_then(parse_kdeglobals_accent_color)
+            {
+                return Some(c);
+            }
+        }
+        read_gsetting("org.gnome.desktop.interface", "accent-color")
+            .as_deref()
+            .and_then(gnome_accent_hex)
+            .map(String::from)
+    }
+}
+
+/// Keeps a font family name safe to embed in a CSS string.
+fn clean_font_family(raw: &str) -> Option<String> {
+    let name: String = raw
+        .chars()
+        .filter(|c| !matches!(c, '"' | '\\' | '\'' | ';' | '{' | '}' | '<' | '>'))
+        .collect();
+    let name = name.trim();
+    (!name.is_empty() && name.len() <= 80).then(|| name.to_string())
+}
+
+/// COSMIC stores the interface font as RON: `(family: "Open Sans", weight: Normal, ...)`.
+fn parse_cosmic_font(ron: &str) -> Option<String> {
+    let rest = &ron[ron.find("family")? ..];
+    let start = rest.find('"')? + 1;
+    let end = start + rest[start..].find('"')?;
+    clean_font_family(&rest[start..end])
+}
+
+/// gsettings `font-name`, e.g. `Cantarell 11` or `Noto Sans Bold 10`: drop the size.
+fn parse_gnome_font(value: &str) -> Option<String> {
+    let mut parts: Vec<&str> = value.split_whitespace().collect();
+    if parts.last().is_some_and(|p| p.parse::<f32>().is_ok()) {
+        parts.pop();
+    }
+    clean_font_family(&parts.join(" "))
+}
+
+/// kdeglobals `[General] font=Noto Sans,10,-1,5,400,...`: the family is the first field.
+fn parse_kde_font(content: &str) -> Option<String> {
+    let mut section = String::new();
+    for raw in content.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].to_ascii_lowercase();
+            continue;
+        }
+        if section == "general" {
+            if let Some(v) = line.strip_prefix("font=") {
+                return clean_font_family(v.split(',').next().unwrap_or(""));
+            }
+        }
+    }
+    None
+}
+
+/// The desktop's interface font family, so desktop styles can render text
+/// with the system font (hinted by fontconfig) instead of a bundled web font.
+fn detect_ui_font() -> Option<String> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+    #[cfg(target_os = "linux")]
+    {
+        match detect_desktop() {
+            "cosmic" => {
+                let user = home_dir().join(".config/cosmic/com.system76.CosmicTk/v1/interface_font");
+                let system = Path::new("/usr/share/cosmic/com.system76.CosmicTk/v1/interface_font");
+                fs::read_to_string(user)
+                    .ok()
+                    .or_else(|| fs::read_to_string(system).ok())
+                    .as_deref()
+                    .and_then(parse_cosmic_font)
+                    // libcosmic's built-in default.
+                    .or_else(|| Some("Open Sans".into()))
+            }
+            "kde" => fs::read_to_string(home_dir().join(".config/kdeglobals"))
+                .ok()
+                .as_deref()
+                .and_then(parse_kde_font)
+                .or_else(|| Some("Noto Sans".into())),
+            _ => read_gsetting("org.gnome.desktop.interface", "font-name")
+                .as_deref()
+                .and_then(parse_gnome_font),
+        }
+    }
+}
+
+fn parse_desktop_name(raw: &str) -> Option<&'static str> {
+    for part in raw.split(':') {
+        let p = part.trim().to_ascii_lowercase();
+        if p == "kde" || p.contains("plasma") {
+            return Some("kde");
+        }
+        if p == "cosmic" {
+            return Some("cosmic");
+        }
+        if p == "x-cinnamon" || p == "cinnamon" {
+            return Some("cinnamon");
+        }
+        if p == "xfce" {
+            return Some("xfce");
+        }
+        if p == "mate" {
+            return Some("mate");
+        }
+        if p == "lxqt" {
+            return Some("lxqt");
+        }
+        if p == "gnome" || p.contains("gnome") || p == "unity" || p == "pantheon" || p == "budgie" {
+            return Some("gnome");
+        }
+    }
+    None
+}
+
+/// "gnome", "kde", "cosmic", "xfce", "cinnamon", "mate", "lxqt" or "other". `XDG_CURRENT_DESKTOP` is passed into Flatpak
+/// sandboxes and AppImages alike.
+pub(crate) fn detect_desktop() -> &'static str {
+    for var in ["XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION"] {
+        if let Ok(v) = std::env::var(var) {
+            if let Some(d) = parse_desktop_name(&v) {
+                return d;
+            }
+        }
+    }
+    if std::env::var_os("KDE_FULL_SESSION").is_some() {
+        return "kde";
+    }
+    "other"
+}
+
+/// The desktop's light/dark setting. `theme_dark` (whether the user's theme
+/// itself is dark, from its colors) decides on desktops without such a setting.
+fn detect_system_color_scheme_with(theme_dark: Option<bool>) -> String {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = theme_dark;
         "unknown".into()
     }
     #[cfg(target_os = "linux")]
     {
-        if let Ok(out) = Command::new("gdbus")
-            .args([
-                "call",
-                "--session",
-                "--dest",
-                "org.freedesktop.portal.Desktop",
-                "--object-path",
-                "/org/freedesktop/portal/desktop",
-                "--method",
-                "org.freedesktop.portal.Settings.Read",
-                "org.freedesktop.appearance",
-                "color-scheme",
-            ])
-            .output()
+        if let Some(scheme) = read_portal_appearance("color-scheme")
+            .as_deref()
+            .and_then(parse_portal_color_scheme)
         {
-            if out.status.success() {
-                if let Some(scheme) = parse_portal_color_scheme(&String::from_utf8_lossy(&out.stdout))
-                {
-                    return scheme.into();
-                }
-            }
+            return scheme.into();
         }
-        if let Some(val) = read_gsetting("org.gnome.desktop.interface", "color-scheme") {
+        let gnome_scheme = read_gsetting("org.gnome.desktop.interface", "color-scheme");
+        if let Some(val) = &gnome_scheme {
             let low = val.to_ascii_lowercase();
             if low.contains("dark") {
                 return "dark".into();
@@ -1761,6 +2062,16 @@ fn detect_system_color_scheme() -> String {
                 return scheme.into();
             }
         }
+        if let Some(dark) = theme_dark {
+            return if dark { "dark" } else { "light" }.into();
+        }
+        // GNOME's "default" is its light look (Settings → Appearance → Default).
+        // Elsewhere the key is just GNOME's untouched default and says nothing.
+        if detect_desktop() == "gnome"
+            && gnome_scheme.as_deref().is_some_and(|v| v.contains("default"))
+        {
+            return "light".into();
+        }
         if let Some(gtk_theme) = read_gsetting("org.gnome.desktop.interface", "gtk-theme") {
             if gtk_theme.to_ascii_lowercase().contains("dark") {
                 return "dark".into();
@@ -1768,6 +2079,10 @@ fn detect_system_color_scheme() -> String {
         }
         "unknown".into()
     }
+}
+
+fn detect_system_color_scheme() -> String {
+    detect_system_color_scheme_with(None)
 }
 
 fn detect_system_locale() -> Option<String> {
@@ -1779,6 +2094,38 @@ fn detect_system_locale() -> Option<String> {
         }
     }
     None
+}
+
+/// Reads a COSMIC toolkit flag such as `show_minimize` (stored as `true`/`false`).
+#[cfg(target_os = "linux")]
+fn read_cosmic_tk_flag(key: &str) -> Option<bool> {
+    let user = home_dir().join(".config/cosmic/com.system76.CosmicTk/v1").join(key);
+    let system = Path::new("/usr/share/cosmic/com.system76.CosmicTk/v1").join(key);
+    let raw = fs::read_to_string(user).or_else(|_| fs::read_to_string(system)).ok()?;
+    parse_cosmic_bool(&raw)
+}
+
+fn parse_cosmic_bool(raw: &str) -> Option<bool> {
+    match raw.trim() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// COSMIC's window buttons: always on the right, close always shown,
+/// minimize and maximize on unless turned off in COSMIC Settings.
+#[cfg(target_os = "linux")]
+fn cosmic_button_layout() -> (String, Vec<String>) {
+    let mut buttons = Vec::new();
+    if read_cosmic_tk_flag("show_minimize").unwrap_or(true) {
+        buttons.push("minimize".to_string());
+    }
+    if read_cosmic_tk_flag("show_maximize").unwrap_or(true) {
+        buttons.push("maximize".to_string());
+    }
+    buttons.push("close".to_string());
+    ("right".to_string(), buttons)
 }
 
 fn detect_window_controls_theme() -> WindowControlsTheme {
@@ -1796,13 +2143,23 @@ fn detect_window_controls_theme() -> WindowControlsTheme {
     }
     #[cfg(target_os = "linux")]
     {
-        let (side, buttons) = read_gsetting("org.gnome.desktop.wm.preferences", "button-layout")
-            .map(|v| parse_button_layout(&v))
-            .or_else(|| {
-                fs::read_to_string(home_dir().join(".config/kwinrc"))
-                    .ok()
-                    .and_then(|c| parse_kwin_button_layout(&c))
-            })
+        // Follow the running desktop's own setting: COSMIC and Plasma keep
+        // theirs outside gsettings, whose GNOME default is close-only.
+        let gnome_layout = || {
+            read_gsetting("org.gnome.desktop.wm.preferences", "button-layout")
+                .map(|v| parse_button_layout(&v))
+        };
+        let kwin_layout = || {
+            fs::read_to_string(home_dir().join(".config/kwinrc"))
+                .ok()
+                .and_then(|c| parse_kwin_button_layout(&c))
+        };
+        let layout = match detect_desktop() {
+            "cosmic" => Some(cosmic_button_layout()),
+            "kde" => kwin_layout().or_else(gnome_layout),
+            _ => gnome_layout().or_else(kwin_layout),
+        };
+        let (side, buttons) = layout
             .unwrap_or_else(|| {
                 (
                     "right".into(),
@@ -1897,17 +2254,255 @@ pub fn get_window_controls_theme() -> WindowControlsTheme {
     detect_window_controls_theme()
 }
 
-#[tauri::command]
-pub async fn get_system_preferences() -> Result<SystemPreferences, String> {
-    tauri::async_runtime::spawn_blocking(|| SystemPreferences {
-        color_scheme: detect_system_color_scheme(),
+pub(crate) fn collect_system_preferences() -> SystemPreferences {
+    let desktop = detect_desktop();
+    let palettes = crate::palette::detect_palettes(desktop);
+    SystemPreferences {
+        color_scheme: detect_system_color_scheme_with(palettes.primary_dark),
         locale: detect_system_locale(),
         is_flatpak: is_flatpak(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
-    })
-    .await
-    .map_err(|e| e.to_string())
+        desktop: desktop.to_string(),
+        accent_color: detect_system_accent_color(),
+        ui_font: detect_ui_font(),
+        icon_theme: crate::icons::detect_icon_theme(),
+        palette_light: palettes.light,
+        palette_dark: palettes.dark,
+    }
 }
+
+#[tauri::command]
+pub async fn get_system_preferences(app: tauri::AppHandle) -> Result<SystemPreferences, String> {
+    let prefs = tauri::async_runtime::spawn_blocking(collect_system_preferences)
+        .await
+        .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    crate::icons::apply_icon_theme(&app, prefs.icon_theme.clone());
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+    Ok(prefs)
+}
+
+/// Follows the desktop's theme, icon theme, colors and light/dark mode live,
+/// listening to the same signals the desktop's own file manager reacts to, and
+/// emits `system-appearance-changed` with fresh preferences when they change:
+///
+/// - settings portal `SettingChanged` (GNOME, Plasma, COSMIC, any portal desktop);
+/// - XSETTINGS, through GTK's own settings object (XFCE's xfsettingsd, Cinnamon's
+///   and MATE's settings daemons, GNOME on X11);
+/// - xfconf `PropertyChanged` on the `xsettings` channel (XFCE);
+/// - dconf `Notify` under the interface keys (GNOME, Cinnamon, MATE);
+/// - KDE `KGlobalSettings.notifyChange` (Plasma);
+/// - the settings files themselves: LXQt's lxqt.conf, COSMIC's theme files,
+///   kdeglobals and the user's GTK settings.ini / gtk.css.
+///
+/// Signals are collapsed (desktops send several per change) and the
+/// preferences are re-read on a worker thread.
+#[cfg(target_os = "linux")]
+pub fn spawn_appearance_watcher(app: tauri::AppHandle) {
+    use std::sync::mpsc;
+    use tauri::Emitter;
+    let (tx, rx) = mpsc::channel::<&'static str>();
+    let worker_app = app.clone();
+    std::thread::spawn(move || {
+        let mut last: Option<SystemPreferences> = None;
+        while rx.recv().is_ok() {
+            // Let a burst of signals (theme + icons + colors) settle into one refresh.
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            while rx.try_recv().is_ok() {}
+            let prefs = collect_system_preferences();
+            if last.as_ref() != Some(&prefs) {
+                crate::icons::apply_icon_theme(&worker_app, prefs.icon_theme.clone());
+                let _ = worker_app.emit("system-appearance-changed", &prefs);
+                last = Some(prefs);
+            }
+        }
+    });
+    let _ = app.run_on_main_thread(move || appearance_watch::start(tx));
+}
+
+#[cfg(target_os = "linux")]
+mod appearance_watch {
+    use gtk::gio::{self, prelude::*};
+    use gtk::prelude::*;
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+    use std::sync::mpsc::Sender;
+
+    thread_local! {
+        /// Monitors stop when dropped; they live as long as the app.
+        static KEEP: RefCell<Vec<gio::FileMonitor>> = const { RefCell::new(Vec::new()) };
+        /// D-Bus subscriptions end when dropped; they live as long as the app.
+        static SUBS: RefCell<Vec<gio::SignalSubscription>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// File names whose change means the appearance may have changed.
+    const WATCHED_FILES: &[&str] = &["lxqt.conf", "kdeglobals", "settings.ini", "gtk.css", "colors.css"];
+
+    /// dconf paths of the interface settings GNOME, Cinnamon and MATE use.
+    const DCONF_PREFIXES: &[&str] = &[
+        "/org/gnome/desktop/interface/",
+        "/org/cinnamon/desktop/interface/",
+        "/org/cinnamon/theme/",
+        "/org/mate/desktop/interface/",
+    ];
+
+    pub(super) fn start(tx: Sender<&'static str>) {
+        if let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
+            subscribe_dbus(&bus, &tx);
+        }
+        if let Some(settings) = gtk::Settings::default() {
+            let t = tx.clone();
+            settings.connect_gtk_theme_name_notify(move |_| {
+                let _ = t.send("xsettings");
+            });
+            let t = tx.clone();
+            settings.connect_gtk_icon_theme_name_notify(move |_| {
+                let _ = t.send("xsettings");
+            });
+            let t = tx.clone();
+            settings.connect_gtk_application_prefer_dark_theme_notify(move |_| {
+                let _ = t.send("xsettings");
+            });
+        }
+        for dir in watched_dirs() {
+            watch_dir(dir, &tx);
+        }
+    }
+
+    /// Subscribes to one D-Bus signal; the subscription lives as long as the app.
+    fn on_signal(
+        bus: &gio::DBusConnection,
+        interface: &str,
+        member: &str,
+        path: Option<&str>,
+        arg0: Option<&str>,
+        f: impl Fn(&gtk::glib::Variant) + 'static,
+    ) {
+        let sub = bus.subscribe_to_signal(None, Some(interface), Some(member), path, arg0, gio::DBusSignalFlags::NONE, move |sig| {
+            f(sig.parameters)
+        });
+        SUBS.with(|s| s.borrow_mut().push(sub));
+    }
+
+    fn subscribe_dbus(bus: &gio::DBusConnection, tx: &Sender<&'static str>) {
+        // Settings portal (GNOME, Plasma, COSMIC and others).
+        let t = tx.clone();
+        on_signal(bus, "org.freedesktop.portal.Settings", "SettingChanged", Some("/org/freedesktop/portal/desktop"), None, move |params| {
+            let ns = params.try_child_value(0).and_then(|v| v.str().map(str::to_owned)).unwrap_or_default();
+            let key = params.try_child_value(1).and_then(|v| v.str().map(str::to_owned)).unwrap_or_default();
+            if portal_setting_matters(&ns, &key) {
+                let _ = t.send("portal");
+            }
+        });
+        // XFCE: xfconf announces every change of the xsettings channel.
+        let t = tx.clone();
+        on_signal(bus, "org.xfce.Xfconf", "PropertyChanged", None, Some("xsettings"), move |_| {
+            let _ = t.send("xfconf");
+        });
+        // GNOME, Cinnamon, MATE: dconf writes.
+        let t = tx.clone();
+        on_signal(bus, "ca.desrt.dconf.Writer", "Notify", None, None, move |params| {
+            if dconf_change_matters(params) {
+                let _ = t.send("dconf");
+            }
+        });
+        // Plasma: colors, icons and style changes.
+        let t = tx.clone();
+        on_signal(bus, "org.kde.KGlobalSettings", "notifyChange", None, None, move |_| {
+            let _ = t.send("kde");
+        });
+    }
+
+    pub(super) fn portal_setting_matters(namespace: &str, key: &str) -> bool {
+        namespace == "org.freedesktop.appearance"
+            || key.contains("icon-theme")
+            || key.contains("gtk-theme")
+            || key == "IconTheme"
+            || namespace.starts_with("org.kde.kdeglobals.Colors")
+            || namespace == "org.kde.kdeglobals.Icons"
+            || namespace == "org.kde.kdeglobals.General"
+    }
+
+    /// dconf `Notify(prefix, changed_keys, tag)`: true when any changed key is
+    /// under an interface path.
+    fn dconf_change_matters(params: &gtk::glib::Variant) -> bool {
+        let Some(prefix) = params.try_child_value(0).and_then(|v| v.str().map(str::to_owned)) else {
+            return false;
+        };
+        let keys: Vec<String> = params
+            .try_child_value(1)
+            .and_then(|v| v.get::<Vec<String>>())
+            .unwrap_or_default();
+        let paths: Vec<String> = if keys.is_empty() {
+            vec![prefix.clone()]
+        } else {
+            keys.iter().map(|k| format!("{prefix}{k}")).collect()
+        };
+        paths.iter().any(|p| dconf_path_matters(p))
+    }
+
+    pub(super) fn dconf_path_matters(path: &str) -> bool {
+        DCONF_PREFIXES.iter().any(|pre| path.starts_with(pre) || pre.starts_with(path))
+    }
+
+    fn watched_dirs() -> Vec<PathBuf> {
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| crate::system::home_dir().join(".config"));
+        let mut dirs = vec![
+            config.clone(), // kdeglobals
+            config.join("lxqt"),
+            config.join("gtk-3.0"),
+            config.join("gtk-4.0"),
+        ];
+        for comp in [
+            "com.system76.CosmicTheme.Mode",
+            "com.system76.CosmicTheme.Dark",
+            "com.system76.CosmicTheme.Light",
+            "com.system76.CosmicTk",
+        ] {
+            // v2 is COSMIC's current theme format, v1 the older one
+            for v in ["v1", "v2"] {
+                dirs.push(config.join("cosmic").join(comp).join(v));
+            }
+        }
+        dirs
+    }
+
+    fn watch_dir(dir: PathBuf, tx: &Sender<&'static str>) {
+        // Directories are watched (not files): settings tools replace files
+        // atomically, and a directory that does not exist yet is skipped.
+        if !dir.is_dir() {
+            return;
+        }
+        let is_cosmic = dir.components().any(|c| c.as_os_str() == "cosmic");
+        let Ok(monitor) = gio::File::for_path(&dir).monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
+        else {
+            return;
+        };
+        let t = tx.clone();
+        monitor.connect_changed(move |_, file, other, event| {
+            use gio::FileMonitorEvent as E;
+            if !matches!(event, E::ChangesDoneHint | E::Created | E::Deleted | E::MovedIn | E::Renamed) {
+                return;
+            }
+            let named = |f: Option<&gio::File>| {
+                f.and_then(|f| f.basename())
+                    .and_then(|n| n.to_str().map(str::to_owned))
+                    .is_some_and(|n| is_cosmic || WATCHED_FILES.contains(&n.as_str()))
+            };
+            if named(Some(file)) || named(other) {
+                let _ = t.send("file");
+            }
+        });
+        KEEP.with(|k| k.borrow_mut().push(monitor));
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn spawn_appearance_watcher(_app: tauri::AppHandle) {}
 
 #[tauri::command]
 pub async fn check_for_updates(force: bool) -> Result<UpdateInfo, String> {
@@ -3129,6 +3724,84 @@ mod tests {
         assert!(!d.join("drop_me").exists());
         assert!(!d.join("junk.tmp").exists());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn parses_accent_colors() {
+        assert_eq!(
+            parse_portal_accent_color("(<<(0.23921568691730499, 0.68235296010971069, 0.91372549533843994)>>,)"),
+            Some("#3daee9".into())
+        );
+        assert_eq!(parse_portal_accent_color("(<(-1.0, -1.0, -1.0)>,)"), None);
+        assert_eq!(parse_portal_accent_color("(<uint32 0>,)"), None);
+        let kde = "[General]\nAccentColor=233,100,58\n[Colors:Selection]\nBackgroundNormal=61,174,233\n";
+        assert_eq!(parse_kdeglobals_accent_color(kde), Some("#e9643a".into()));
+        let kde_sel = "[Colors:Selection]\nBackgroundNormal=61,174,233\n";
+        assert_eq!(parse_kdeglobals_accent_color(kde_sel), Some("#3daee9".into()));
+        assert_eq!(gnome_accent_hex("teal"), Some("#2190a4"));
+        assert_eq!(gnome_accent_hex("nope"), None);
+    }
+
+    #[test]
+    fn parses_cosmic_flags() {
+        assert_eq!(parse_cosmic_bool("true\n"), Some(true));
+        assert_eq!(parse_cosmic_bool("false"), Some(false));
+        assert_eq!(parse_cosmic_bool("(oops)"), None);
+    }
+
+    #[test]
+    fn parses_desktop_fonts() {
+        assert_eq!(
+            parse_cosmic_font(r#"(family: "Fira Sans", weight: Normal, stretch: Normal, style: Normal)"#),
+            Some("Fira Sans".into())
+        );
+        assert_eq!(parse_cosmic_font(""), None);
+        assert_eq!(parse_gnome_font("Cantarell 11"), Some("Cantarell".into()));
+        assert_eq!(parse_gnome_font("Noto Sans Bold 10.5"), Some("Noto Sans Bold".into()));
+        assert_eq!(
+            parse_kde_font("[General]\nfont=Noto Sans,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1\n"),
+            Some("Noto Sans".into())
+        );
+        assert_eq!(parse_kde_font("[KDE]\nfont=Nope,10\n"), None);
+        assert_eq!(clean_font_family("Evil\"; } body {"), Some("Evil  body".into()));
+    }
+
+    #[test]
+    fn parses_desktop_names() {
+        assert_eq!(parse_desktop_name("KDE"), Some("kde"));
+        assert_eq!(parse_desktop_name("ubuntu:GNOME"), Some("gnome"));
+        assert_eq!(parse_desktop_name("plasmawayland"), Some("kde"));
+        assert_eq!(parse_desktop_name("COSMIC"), Some("cosmic"));
+        assert_eq!(parse_desktop_name("X-Cinnamon"), Some("cinnamon"));
+        assert_eq!(parse_desktop_name("XFCE"), Some("xfce"));
+        assert_eq!(parse_desktop_name("MATE"), Some("mate"));
+        assert_eq!(parse_desktop_name("LXQt"), Some("lxqt"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn appearance_signals_are_filtered() {
+        use super::appearance_watch::{dconf_path_matters, portal_setting_matters};
+        assert!(portal_setting_matters("org.freedesktop.appearance", "color-scheme"));
+        assert!(portal_setting_matters("org.gnome.desktop.interface", "icon-theme"));
+        assert!(portal_setting_matters("org.kde.kdeglobals.Colors:Window", "BackgroundNormal"));
+        assert!(!portal_setting_matters("org.gnome.desktop.interface", "clock-format"));
+        assert!(dconf_path_matters("/org/cinnamon/desktop/interface/gtk-theme"));
+        assert!(dconf_path_matters("/org/mate/desktop/interface/icon-theme"));
+        assert!(dconf_path_matters("/org/")); // a whole-tree reset
+        assert!(!dconf_path_matters("/org/gnome/desktop/background/picture-uri"));
+    }
+
+    #[test]
+    fn user_folder_set_to_home_is_turned_off() {
+        let home = home_dir().to_string_lossy().to_string();
+        let mut map = HashMap::new();
+        map.insert("XDG_DOCUMENTS_DIR".to_string(), home.clone());
+        map.insert("XDG_MUSIC_DIR".to_string(), format!("{home}/"));
+        map.insert("XDG_PICTURES_DIR".to_string(), format!("{home}/Fotos"));
+        assert_eq!(xdg_dir(&map, "XDG_DOCUMENTS_DIR", "DOCUMENTS", "Documents"), None);
+        assert_eq!(xdg_dir(&map, "XDG_MUSIC_DIR", "MUSIC", "Music"), None);
+        assert_eq!(xdg_dir(&map, "XDG_PICTURES_DIR", "PICTURES", "Pictures"), Some(format!("{home}/Fotos")));
     }
 
     #[test]

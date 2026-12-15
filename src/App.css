@@ -6,6 +6,10 @@
   --accent-fg: #fff;
   --radius: 10px;
 }
+/* Lets WebKit draw native parts (select popups, scrollbars, form controls)
+   in the matching scheme. */
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
 [data-theme="light"] {
   --bg: #F3F1EC;
   --bg-side: #EDEBE6;
@@ -78,6 +82,183 @@
   --scrollbar-hover: #8a8ea3;
 }
 
+/* ---- Match desktop: GNOME (Adwaita) and Plasma (Breeze) shapes --------------
+   Applied via html[data-style]. These colors are only the fallback: the user's
+   own theme colors (utils/themePalette.ts) are set inline over them, and
+   --sys-accent comes from the desktop's accent color when available. */
+[data-style="adwaita"] {
+  --font: "Adwaita Sans", "Cantarell", "Inter Variable", "Inter", system-ui, sans-serif;
+  --mono: "Adwaita Mono", "Source Code Pro", "Ubuntu Mono", ui-monospace, monospace;
+  --radius: 12px;
+  --window-radius: 15px;
+  --accent: var(--sys-accent, #3584e4);
+  --accent-fg: #ffffff;
+  --folder: var(--accent);
+  --sel-bg: color-mix(in srgb, var(--accent) 22%, transparent);
+  --sel-border: transparent;
+  --danger-fg: #ffffff;
+}
+[data-style="adwaita"][data-theme="light"] {
+  --bg: #fafafb;
+  --bg-side: #ebebed;
+  --bg-top: #ffffff;
+  --panel: #f4f4f6;
+  --surface-float: #ffffff;
+  --bg-hover: rgba(0, 0, 6, 0.06);
+  --bg-zebra: rgba(0, 0, 6, 0.025);
+  --bg-sel-inactive: rgba(0, 0, 6, 0.09);
+  --sel-fg: #2e2e32;
+  --storage-track: #dedee1;
+  --border: #dedee1;
+  --text: #2e2e32;
+  --text-dim: #6c6c71;
+  --text-dim-strong: #4a4a4f;
+  --shadow: 0 2px 8px rgba(0, 0, 6, 0.08), 0 8px 28px rgba(0, 0, 6, 0.12);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 6, 0.1);
+  --shadow-sheet: 0 2px 12px rgba(0, 0, 6, 0.08);
+  --shadow-pdf: 0 2px 14px rgba(0, 0, 6, 0.18);
+  --backdrop-ql: rgba(0, 0, 6, 0.45);
+  --backdrop-dlg: rgba(0, 0, 6, 0.3);
+  --toast-bg: #3d3d42;
+  --toast-fg: #ffffff;
+  --danger: #e01b24;
+  --danger-hover: #c01c28;
+  --btn-bg: rgba(0, 0, 6, 0.08);
+  --switch-active-bg: #ffffff;
+  --scrollbar-thumb: rgba(0, 0, 6, 0.25);
+  --scrollbar-hover: rgba(0, 0, 6, 0.45);
+}
+[data-style="adwaita"][data-theme="dark"] {
+  --bg: #222226;
+  --bg-side: #2e2e32;
+  --bg-top: #2e2e32;
+  --panel: #2a2a2e;
+  --surface-float: #36363a;
+  --bg-hover: rgba(255, 255, 255, 0.07);
+  --bg-zebra: rgba(255, 255, 255, 0.03);
+  --bg-sel-inactive: rgba(255, 255, 255, 0.1);
+  --sel-fg: #ffffff;
+  --storage-track: #3a3a3f;
+  --border: #38383d;
+  --text: #ffffff;
+  --text-dim: #9a9a9f;
+  --text-dim-strong: #c0c0c4;
+  --shadow: 0 2px 8px rgba(0, 0, 0, 0.3), 0 8px 28px rgba(0, 0, 0, 0.45);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-sheet: 0 2px 12px rgba(0, 0, 0, 0.15);
+  --shadow-pdf: 0 2px 14px rgba(0, 0, 0, 0.3);
+  --backdrop-ql: rgba(0, 0, 0, 0.5);
+  --backdrop-dlg: rgba(0, 0, 0, 0.35);
+  --toast-bg: #48484d;
+  --toast-fg: #ffffff;
+  --danger: #c01c28;
+  --danger-hover: #a51d2d;
+  --btn-bg: rgba(255, 255, 255, 0.1);
+  --switch-active-bg: #48484d;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.25);
+  --scrollbar-hover: rgba(255, 255, 255, 0.45);
+}
+
+/* Native apps use regular weights; Cascade's medium weights suit Inter only. */
+[data-style="adwaita"] .side-item,
+[data-style="breeze"] .side-item { font-weight: 400; }
+[data-style="adwaita"] .side-item.active,
+[data-style="breeze"] .side-item.active { font-weight: 500; }
+[data-style="adwaita"] .row,
+[data-style="breeze"] .row { font-weight: 400; }
+
+[data-style="breeze"] {
+  --font: "Noto Sans", "Inter Variable", "Inter", system-ui, sans-serif;
+  --mono: "Hack", "Noto Sans Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+  --radius: 5px;
+  --window-radius: 8px;
+  --accent: var(--sys-accent, #3daee9);
+  --accent-fg: #ffffff;
+  --folder: var(--accent);
+  --sel-bg: color-mix(in srgb, var(--accent) 28%, transparent);
+  --sel-border: var(--accent);
+  --danger-fg: #ffffff;
+}
+[data-style="breeze"][data-theme="light"] {
+  --bg: #ffffff;
+  --bg-side: #eff0f1;
+  --bg-top: #dee0e2;
+  --panel: #eff0f1;
+  --surface-float: #ffffff;
+  --bg-hover: color-mix(in srgb, var(--accent) 12%, transparent);
+  --bg-zebra: #f7f7f7;
+  --bg-sel-inactive: color-mix(in srgb, var(--accent) 18%, transparent);
+  --sel-fg: #232629;
+  --storage-track: #d1d2d4;
+  --border: #c9cbcd;
+  --text: #232629;
+  --text-dim: #707d8a;
+  --text-dim-strong: #4d5257;
+  --shadow: 0 6px 22px rgba(0, 0, 0, 0.22);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --shadow-sheet: 0 2px 12px rgba(0, 0, 0, 0.1);
+  --shadow-pdf: 0 2px 14px rgba(0, 0, 0, 0.2);
+  --backdrop-ql: rgba(0, 0, 0, 0.45);
+  --backdrop-dlg: rgba(0, 0, 0, 0.3);
+  --toast-bg: #31363b;
+  --toast-fg: #fcfcfc;
+  --danger: #da4453;
+  --danger-hover: #c0392b;
+  --btn-bg: #fcfcfc;
+  --switch-active-bg: #ffffff;
+  --scrollbar-thumb: #b9bbbe;
+  --scrollbar-hover: var(--accent);
+}
+[data-style="breeze"][data-theme="dark"] {
+  --bg: #141618;
+  --bg-side: #202326;
+  --bg-top: #2a2e32;
+  --panel: #202326;
+  --surface-float: #292c30;
+  --bg-hover: color-mix(in srgb, var(--accent) 15%, transparent);
+  --bg-zebra: #1d1f22;
+  --bg-sel-inactive: color-mix(in srgb, var(--accent) 20%, transparent);
+  --sel-fg: #fcfcfc;
+  --storage-track: #33373b;
+  --border: #3b3f44;
+  --text: #fcfcfc;
+  --text-dim: #a1a9b1;
+  --text-dim-strong: #c8cdd2;
+  --shadow: 0 6px 22px rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-sheet: 0 2px 12px rgba(0, 0, 0, 0.2);
+  --shadow-pdf: 0 2px 14px rgba(0, 0, 0, 0.35);
+  --backdrop-ql: rgba(0, 0, 0, 0.5);
+  --backdrop-dlg: rgba(0, 0, 0, 0.35);
+  --toast-bg: #31363b;
+  --toast-fg: #fcfcfc;
+  --danger: #da4453;
+  --danger-hover: #c0392b;
+  --btn-bg: #31363b;
+  --switch-active-bg: #31363b;
+  --scrollbar-thumb: #4d5257;
+  --scrollbar-hover: var(--accent);
+}
+
+/* ---- Frosted glass ----------------------------------------------------------
+   Set only while the compositor blurs behind the window (COSMIC Frosted Glass,
+   Plasma 6.7+). Like COSMIC's own frosted apps: one even layer of the window
+   background over the whole window, at the opacity libcosmic uses for its
+   default blur strength (76%). The sidebar and bars add no layer of their
+   own, or they would come out lighter than the rest. */
+html[data-glass="true"] body { background: transparent; }
+html[data-glass="true"] .app { background: color-mix(in srgb, var(--panel) 76%, transparent); }
+html[data-glass="true"] .sidebar,
+html[data-glass="true"] .gallery-strip,
+html[data-glass="true"] .tabbar,
+html[data-glass="true"] .topbar,
+html[data-glass="true"] .statusbar,
+html[data-glass="true"] .trash-banner,
+html[data-glass="true"] .search-banner { background: transparent; }
+html[data-glass="true"] .preview { background: color-mix(in srgb, var(--panel) 35%, transparent); }
+/* sticky, so it needs a backing for the rows scrolling under it */
+html[data-glass="true"] .list-header { background: color-mix(in srgb, var(--panel) 85%, transparent); }
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 html {
@@ -94,7 +275,7 @@ body {
   background: var(--bg);
   user-select: none;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--window-radius, 12px);
 }
 html[data-maximized="true"] body { border-radius: 0; }
 button { font: inherit; color: inherit; cursor: pointer; }
@@ -105,7 +286,7 @@ button:disabled { opacity: 0.35; cursor: default; }
   display: flex;
   flex-direction: column;
   height: 100%;
-  border-radius: 12px;
+  border-radius: var(--window-radius, 12px);
   overflow: hidden;
   border: 1px solid var(--border);
 }
@@ -444,6 +625,7 @@ html[data-maximized="true"] .app {
   color: var(--text);
 }
 .tab-ic { flex-shrink: 0; opacity: 0.75; }
+.tab-ic.sys-icon { opacity: 1; }
 .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .tab-close {
   display: grid; place-items: center; width: 18px; height: 18px; border: 0;
@@ -726,22 +908,11 @@ html[data-maximized="true"] .app {
 .pop-radio .ctx-hint { margin-left: auto; }
 
 /* escala de ícones */
-[data-icon-scale="0"] .row { height: 25px; }
-[data-icon-scale="1"] .row { height: 30px; }
-[data-icon-scale="2"] .row { height: 36px; }
-[data-icon-scale="3"] .row { height: 42px; }
-[data-icon-scale="0"] .list-row { height: 28px; }
-[data-icon-scale="1"] .list-row { height: 32px; }
-[data-icon-scale="2"] .list-row { height: 38px; }
-[data-icon-scale="3"] .list-row { height: 46px; }
-[data-icon-scale="0"] .grid-container { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
-[data-icon-scale="1"] .grid-container { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); }
-[data-icon-scale="2"] .grid-container { grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); }
-[data-icon-scale="3"] .grid-container { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); }
-[data-icon-scale="0"] .grid-thumb-box { width: 58px; height: 58px; }
-[data-icon-scale="1"] .grid-thumb-box { width: 74px; height: 74px; }
-[data-icon-scale="2"] .grid-thumb-box { width: 94px; height: 94px; }
-[data-icon-scale="3"] .grid-thumb-box { width: 118px; height: 118px; }
+/* Icon zoom: sizes come from utils/zoom.ts as CSS variables. */
+[data-icon-scale] .row { height: var(--zoom-row-h, 30px); }
+[data-icon-scale] .list-row { height: var(--zoom-list-row-h, 32px); }
+[data-icon-scale] .grid-container { grid-template-columns: repeat(auto-fill, minmax(var(--zoom-grid-col, 116px), 1fr)); }
+[data-icon-scale] .grid-thumb-box { width: var(--zoom-grid-box, 74px); height: var(--zoom-grid-box, 74px); }
 
 /* filee chips */
 .chip-grid { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
@@ -1084,15 +1255,44 @@ html[data-maximized="true"] .app {
   color: var(--text);
   box-shadow: var(--shadow-sm);
 }
+/* Drawn entirely by us: a native (GTK-themed) select ignores the app's
+   colors and can render light-on-light in dark mode. */
 .pop-select {
-  background: var(--bg);
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-dim) 50%),
+    linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 52%, calc(100% - 9px) 52%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 7px;
-  padding: 4px 8px;
+  padding: 4px 24px 4px 8px;
+  font: inherit;
   font-size: 12px;
   max-width: 150px;
+  cursor: pointer;
 }
+.pop-select:hover { border-color: var(--text-dim); }
+.pop-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pop-select { display: block; width: 150px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pop-select.open { border-color: var(--accent); }
+.dropdown { position: relative; }
+.dropdown-list {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 80; min-width: 100%;
+  margin: 0; padding: 4px; list-style: none;
+  background: var(--surface-float); color: var(--text);
+  border: 1px solid var(--border); border-radius: 9px; box-shadow: var(--shadow);
+}
+.dropdown-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 5px 8px; border-radius: 6px; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.dropdown-item.active { background: var(--sel-bg); color: var(--sel-fg); }
+.dropdown-item.selected { font-weight: 600; }
 .pop-update-row {
   display: flex;
   align-items: center;
@@ -1115,6 +1315,11 @@ html[data-maximized="true"] .app {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+/* Icons from the user's icon theme (SVG or PNG data URLs). */
+.sys-icon { display: block; flex-shrink: 0; object-fit: contain; pointer-events: none; }
+.zoom-slider {
+  width: 96px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer;
 }
 .update-pill {
   display: inline-flex;

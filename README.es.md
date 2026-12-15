@@ -85,6 +85,8 @@
 - **Almacenamiento y Limpieza:** Gráfico circular por categorías, detección de unidades USB externas y limpieza segura de cachés y papelera.
 - **Transferencias en Segundo Plano:** Copia y movimiento por bloques con progreso, velocidad y botón **Cancelar** sin congelar la interfaz.
 - **Barra de Ruta Editable y Copiable:** Haz clic en el espacio vacío (`Ctrl+L`) o copia la ruta en un clic (`Ctrl+Shift+C`).
+- **Zoom de Iconos como en Dolphin:** `Ctrl++` / `Ctrl+-` / `Ctrl+0` (también `Ctrl+Shift+=` y `Ctrl`+rueda del ratón) o el control deslizante de la barra de estado, hasta miniaturas de 224 px.
+- **Se Integra con tu Escritorio:** **Seguir el escritorio** (por defecto) usa lo que configuraste en tu escritorio, predeterminado o personalizado: los colores de tu tema (esquema de colores de Plasma, tema de COSMIC o tema GTK de `~/.local/share/themes`, `~/.themes` y las carpetas del sistema), modo claro/oscuro, color de acento y fuente de la interfaz, actualizados al instante. También puedes elegir **Cascade** en **Apariencia → Estilo** para el aspecto propio de Cascade. Usa tu **tema de iconos** (Breeze, Papirus, Cosmic, Mint-Y…) en KDE, GNOME, COSMIC, XFCE, Cinnamon y MATE; el estilo Cascade mantiene sus propios iconos.
 
 ---
 

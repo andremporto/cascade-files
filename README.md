@@ -110,6 +110,10 @@ Most Linux file managers force you to jump back and forth between folders, wait 
 - ⚡ **Zero-Freeze Background Transfers & OS Integration:**
   - Chunked async copy/move with live progress card, speed indicator, and **Cancel** button that cleans up partial files.
   - Reorderable tabs, editable/copyable path bar (`Ctrl+L` / `Ctrl+Shift+C`), cross-pane drag-and-drop, and full GTK3/GNOME clipboard sync.
+- 🎨 **Blends Into Your Desktop:**
+  - **Match desktop** (the default) uses what you set on your desktop, default or custom: your theme's colors (Plasma color scheme, COSMIC theme, or GTK theme from `~/.local/share/themes`, `~/.themes` and the system folders), light/dark mode, accent color, and interface font, updated live when you change them.
+  - Or pick **Cascade** under **Appearance → Style** for Cascade's own look. Works in the `.deb`, AppImage, and Flatpak builds.
+  - Uses your **icon theme** (Breeze, Papirus, Cosmic, Mint-Y…) for files, folders, places and drives on KDE, GNOME, COSMIC, XFCE, Cinnamon and MATE; the Cascade style keeps its own icons.
 
 ---
 
@@ -174,6 +178,7 @@ npm run tauri build -- --bundles deb,appimage
 | `Ctrl+Shift+C` | Copy selected item or folder path to clipboard |
 | `Ctrl+F` | Focus search bar (current folder or full disk) |
 | `Ctrl+H` | Toggle hidden files |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom icons in / out / reset (also `Ctrl+Shift+=`, `Ctrl`+mouse wheel, or the status bar slider) |
 | `Ctrl+Shift+N` | Create new folder |
 | `F2` / `Del` | Rename / Move to Trash |
 | `Alt+←` / `Alt+→` | Navigate Back / Forward |

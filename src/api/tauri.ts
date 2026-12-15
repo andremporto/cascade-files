@@ -7,6 +7,7 @@ import type {
   DriveStorageReport,
   FileEntry,
   FilePreview,
+  GlassStatus,
   InitialTarget,
   NetworkMount,
   SidebarPlace,
@@ -20,6 +21,8 @@ import type {
 
 export const api = {
   showMainWindow: () => invoke<void>("show_main_window"),
+  setWindowGlass: (enabled: boolean, radius: number) =>
+    invoke<GlassStatus>("set_window_glass", { enabled, radius }),
   renderPdfPage: (path: string, page: number, maxDim: number) =>
     invoke<string>("render_pdf_page", { path, page, maxDim }),
   listDirectory: (path: string, showHidden: boolean) =>
@@ -42,6 +45,7 @@ export const api = {
   emptyTrash: () => invoke<void>("empty_trash"),
   getDiskSpace: (path: string) => invoke<SpaceInfo>("get_disk_space", { path }),
   getSidebarPlaces: () => invoke<SidebarPlace[]>("get_sidebar_places"),
+  getSpecialFolders: () => invoke<Record<string, string>>("get_special_folders"),
   listDrives: () => invoke<DriveInfo[]>("list_drives"),
   ejectDrive: (mountPoint: string) => invoke<void>("eject_drive", { mountPoint }),
   listNetworkMounts: () => invoke<NetworkMount[]>("list_network_mounts"),
@@ -59,6 +63,8 @@ export const api = {
   setSystemClipboard: (paths: string[], cut: boolean) =>
     invoke<void>("set_system_clipboard", { paths, cut }),
   getSystemClipboard: () => invoke<SystemClipboardData>("get_system_clipboard"),
+  resolveNamedIcons: (names: readonly string[]) =>
+    invoke<Record<string, string>>("resolve_named_icons", { names }),
   resolveMimeIcons: (keys: string[]) =>
     invoke<Record<string, string>>("resolve_mime_icons", { keys }),
   getWindowControlsTheme: () => invoke<WindowControlsTheme>("get_window_controls_theme"),

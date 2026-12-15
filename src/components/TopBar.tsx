@@ -32,8 +32,11 @@ import type {
   SortState,
   TagDef,
   ThemePreference,
+  StylePreference,
   ViewMode,
 } from "../types/files";
+import { ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, clampZoom, zoomMetrics } from "../utils/zoom";
+import { Dropdown } from "./Dropdown";
 import { buildBreadcrumbs } from "../utils/format";
 
 interface Props {
@@ -46,6 +49,7 @@ interface Props {
   showPreview: boolean;
   theme: ResolvedTheme;
   themePref: ThemePreference;
+  stylePref: StylePreference;
   langPref: LanguagePreference;
   appVersion: string;
   isFlatpak: boolean;
@@ -78,13 +82,18 @@ interface Props {
   onTogglePreview: () => void;
   onToggleTheme: () => void;
   onThemePref: (pref: ThemePreference) => void;
+  onStylePref: (pref: StylePreference) => void;
+  glassSupported: boolean;
+  glassEnabled: boolean;
+  onToggleGlass: () => void;
+  systemIcons: boolean;
+  onToggleSystemIcons: () => void;
   onLangPref: (pref: LanguagePreference) => void;
   onCheckUpdates: () => void;
 }
 
 export function TopBar(p: Props) {
   const { t, tagLabel } = useI18n();
-  const iconLabels = [t("iconSmall"), t("iconNormal"), t("iconLarge"), t("iconExtra")];
   const sortOptions: [string, SortState][] = [
     [t("sortAZ"), { key: "name", asc: true }],
     [t("sortZA"), { key: "name", asc: false }],
@@ -409,22 +418,22 @@ export function TopBar(p: Props) {
                 <span>{t("iconSize")}</span>
                 <div className="pop-stepper">
                   <button
-                    disabled={p.iconScale <= 0}
-                    onClick={() => p.onIconScale(Math.max(0, p.iconScale - 1))}
+                    disabled={p.iconScale <= ZOOM_MIN}
+                    onClick={() => p.onIconScale(clampZoom(p.iconScale - 1))}
                     title={t("decreaseIcons")}
                   >
                     <Minus size={13} />
                   </button>
                   <button
                     className="pop-val"
-                    onClick={() => p.onIconScale(1)}
+                    onClick={() => p.onIconScale(ZOOM_DEFAULT)}
                     title={t("resetDefaultSize")}
                   >
-                    {iconLabels[p.iconScale] ?? t("iconNormal")}
+                    {zoomMetrics(p.iconScale).percent}%
                   </button>
                   <button
-                    disabled={p.iconScale >= 3}
-                    onClick={() => p.onIconScale(Math.min(3, p.iconScale + 1))}
+                    disabled={p.iconScale >= ZOOM_MAX}
+                    onClick={() => p.onIconScale(clampZoom(p.iconScale + 1))}
                     title={t("increaseIcons")}
                   >
                     <Plus size={13} />
@@ -479,20 +488,41 @@ export function TopBar(p: Props) {
                 </div>
               </div>
               <div className="pop-row">
-                <span>{t("languageLabel")}</span>
-                <select
-                  className="pop-select"
-                  value={p.langPref}
-                  aria-label={t("languageLabel")}
-                  onChange={(e) => p.onLangPref(e.target.value as LanguagePreference)}
-                >
-                  {LANGUAGE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.value === "system" ? t("languageSystem") : opt.label}
-                    </option>
-                  ))}
-                </select>
+                <span>{t("styleLabel")}</span>
+                <Dropdown<StylePreference>
+                  value={p.stylePref}
+                  ariaLabel={t("styleLabel")}
+                  onChange={p.onStylePref}
+                  options={[
+                    { value: "system", label: t("styleSystem") },
+                    { value: "cascade", label: "Cascade" },
+                  ]}
+                />
               </div>
+              <div className="pop-row">
+                <span>{t("languageLabel")}</span>
+                <Dropdown<LanguagePreference>
+                  value={p.langPref}
+                  ariaLabel={t("languageLabel")}
+                  onChange={p.onLangPref}
+                  options={LANGUAGE_OPTIONS.map((opt) => ({
+                    value: opt.value,
+                    label: opt.value === "system" ? t("languageSystem") : (opt.label ?? opt.value),
+                  }))}
+                />
+              </div>
+              {p.stylePref !== "cascade" && (
+                <button className="pop-radio" onClick={p.onToggleSystemIcons}>
+                  <span className="pop-dot">{p.systemIcons ? <Check size={12} /> : null}</span>
+                  <span>{t("systemIcons")}</span>
+                </button>
+              )}
+              {p.glassSupported && (
+                <button className="pop-radio" onClick={p.onToggleGlass}>
+                  <span className="pop-dot">{p.glassEnabled ? <Check size={12} /> : null}</span>
+                  <span>{t("frostedGlass")}</span>
+                </button>
+              )}
               <div className="ctx-sep" />
               <div className="pop-title">{t("sortTitle")}</div>
               {sortOptions.map(([label, st]) => {

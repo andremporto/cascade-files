@@ -110,6 +110,10 @@ A maioria dos gerenciadores de arquivos no Linux obriga você a ficar indo e vol
 - ⚡ **Transferências sem Travamentos e Integração Nativa:**
   - Cópia e movimentação em blocos em segundo plano com progresso, velocidade e botão **Cancelar** que limpa parciais.
   - Abas reordenáveis, barra de caminho editável/copiável (`Ctrl+L` / `Ctrl+Shift+C`), arrastar e soltar e clipboard nativo GTK3/GNOME.
+- 🎨 **Integra-se ao seu Desktop:**
+  - **Seguir o desktop** (o padrão) usa o que você definiu no seu desktop, padrão ou personalizado: as cores do seu tema (esquema de cores do Plasma, tema do COSMIC ou tema GTK de `~/.local/share/themes`, `~/.themes` e das pastas do sistema), modo claro/escuro, cor de destaque e fonte da interface, atualizados ao vivo quando você os altera.
+  - Ou escolha **Cascade** em **Aparência → Estilo** para o visual próprio do Cascade. Funciona nas versões `.deb`, AppImage e Flatpak.
+  - Usa o seu **tema de ícones** (Breeze, Papirus, Cosmic, Mint-Y…) para arquivos, pastas, locais e discos no KDE, GNOME, COSMIC, XFCE, Cinnamon e MATE; o estilo Cascade mantém seus próprios ícones.
 
 ---
 
@@ -174,6 +178,7 @@ npm run tauri build -- --bundles deb,appimage
 | `Ctrl+Shift+C` | Copiar caminho do item ou pasta atual |
 | `Ctrl+F` | Focar na busca (pasta atual ou computador inteiro) |
 | `Ctrl+H` | Mostrar / ocultar arquivos ocultos |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Aumentar / diminuir / redefinir o tamanho dos ícones (também `Ctrl+Shift+=`, `Ctrl`+roda do mouse ou o controle na barra de status) |
 | `Ctrl+Shift+N` | Criar nova pasta |
 | `F2` / `Del` | Renomear / Mover para a Lixeira |
 | `Alt+←` / `Alt+→` | Voltar / Avançar no histórico |
