@@ -9,6 +9,8 @@ import { CleanerView } from "./components/CleanerView";
 import { GalleryView } from "./components/GalleryView";
 import { MillerColumns } from "./components/MillerColumns";
 import { ContextMenu, Dialogs, type ContextMenuItem } from "./components/Overlays";
+import { FolderIconsContext } from "./components/FolderGlyph";
+import { FolderIconDialog } from "./components/FolderIconDialog";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { QuickLookModal } from "./components/QuickLookModal";
 import { Sidebar } from "./components/Sidebar";
@@ -23,6 +25,7 @@ import type {
   ClipboardState,
   ColumnData,
   ContextMenuState,
+  FolderIcon,
   DialogState,
   DriveInfo,
   DriveStorageReport,
@@ -51,7 +54,7 @@ import "./App.css";
 
 const isVirtual = (p: string) => p.startsWith("cascade://");
 
-const FOLDER_PALETTE: { id: string; key: "colorDefault" | "colorBlue" | "colorGreen" | "colorOrange" | "colorRed" | "colorPurple" | "colorYellow" | "colorTeal"; color: string | null }[] = [
+const FOLDER_PALETTE: { id: string; key: "colorDefault" | "colorBlue" | "colorGreen" | "colorOrange" | "colorRed" | "colorPurple" | "colorYellow" | "colorTeal" | "colorWhite"; color: string | null }[] = [
   { id: "default", key: "colorDefault", color: null },
   { id: "blue", key: "colorBlue", color: "#007aff" },
   { id: "green", key: "colorGreen", color: "#34c759" },
@@ -60,6 +63,7 @@ const FOLDER_PALETTE: { id: string; key: "colorDefault" | "colorBlue" | "colorGr
   { id: "purple", key: "colorPurple", color: "#af52de" },
   { id: "yellow", key: "colorYellow", color: "#eab308" },
   { id: "teal", key: "colorTeal", color: "#14b8a6" },
+  { id: "white", key: "colorWhite", color: "#ffffff" },
 ];
 
 const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -123,6 +127,7 @@ export default function App() {
   const [rotating, setRotating] = useState(false);
   const [tagsStore, setTagsStore] = useState<TagsStore>({ tags: [], assignments: {} });
   const [folderColors, setFolderColors] = useState<Record<string, string>>({});
+  const [folderIcons, setFolderIcons] = useState<Record<string, FolderIcon>>({});
   const [storageReports, setStorageReports] = useState<Record<string, DriveStorageReport>>({});
   const [storageLoading, setStorageLoading] = useState<Record<string, boolean>>({});
   const [cleanerItems, setCleanerItems] = useState<CleanerCategory[] | null>(null);
@@ -609,6 +614,37 @@ export default function App() {
     [notify],
   );
 
+  const updateFolderIcons = useCallback(
+    (paths: string[], update: (current?: FolderIcon) => FolderIcon | undefined) => {
+      setFolderIcons((prev) => {
+        const next = { ...prev };
+        for (const p of paths) {
+          const icon = update(next[p]);
+          if (icon) next[p] = icon;
+          else delete next[p];
+        }
+        api.saveFolderIcons(next).catch((e) => notify(String(e)));
+        return next;
+      });
+    },
+    [notify],
+  );
+
+  const chooseFolderIcon = useCallback(
+    async (paths: string[]) => {
+      try {
+        const image = await api.chooseFolderIcon(t("chooseFolderIconTitle"), t("imageFilesFilter"));
+        if (image) {
+          const icon: FolderIcon = { image, style: "shape", aspect: 1, x: 0.5, y: 0.5, zoom: 1 };
+          setDialog({ type: "folderIcon", paths, icon });
+        }
+      } catch (e) {
+        notify(String(e));
+      }
+    },
+    [notify, t],
+  );
+
   const syncMetadataOnMove = useCallback(
     (oldPath: string, newPath: string) => {
       const prefix = oldPath.endsWith("/") ? oldPath : oldPath + "/";
@@ -643,6 +679,23 @@ export default function App() {
           }
         }
         if (changed) api.saveFolderColors(next).catch(() => {});
+        return changed ? next : prev;
+      });
+      setFolderIcons((prev) => {
+        let changed = false;
+        const next: Record<string, FolderIcon> = {};
+        for (const [p, image] of Object.entries(prev)) {
+          if (p === oldPath) {
+            next[newPath] = image;
+            changed = true;
+          } else if (p.startsWith(prefix)) {
+            next[newPath + p.slice(oldPath.length)] = image;
+            changed = true;
+          } else {
+            next[p] = image;
+          }
+        }
+        if (changed) api.saveFolderIcons(next).catch(() => {});
         return changed ? next : prev;
       });
     },
@@ -1054,6 +1107,7 @@ export default function App() {
       try {
         const res = await api.runCleaner(ids);
         setCleanerResult(res);
+        if (res.cleanedIds.includes("folder_icons")) setFolderIcons({});
         if (res.errors.length) notify(res.errors[0]);
         else notify(t("cleanerDone"));
         setStorageReports({});
@@ -1278,6 +1332,25 @@ export default function App() {
           onClick: () => setFolderColor(dirPaths, sw.color),
         })),
       });
+      list.push({
+        label: t("changeFolderIcon"),
+        run: () => void chooseFolderIcon(dirPaths),
+      });
+      const withIcon = dirPaths.filter((p) => folderIcons[p]);
+      if (withIcon.length) {
+        const icon = folderIcons[withIcon[0]];
+        // Ajustar em lote só faz sentido quando todas usam a mesma imagem.
+        if (withIcon.every((p) => folderIcons[p].image === icon.image)) {
+          list.push({
+            label: t("adjustFolderIcon"),
+            run: () => setDialog({ type: "folderIcon", paths: withIcon, icon }),
+          });
+        }
+        list.push({
+          label: t("removeFolderIcon"),
+          run: () => updateFolderIcons(withIcon, () => undefined),
+        });
+      }
     }
     list.push(
       "sep",
@@ -1419,6 +1492,7 @@ export default function App() {
         setPinned(pins);
         api.getTagsStore().then(setTagsStore).catch(() => {});
         api.getFolderColors().then(setFolderColors).catch(() => {});
+        api.getFolderIcons().then(setFolderIcons).catch(() => {});
         const startDir = target?.dir ?? pl[0].path;
         await navigateTo(startDir);
         if (target?.select) {
@@ -1784,6 +1858,7 @@ export default function App() {
 
   return (
     <I18nProvider lang={resolvedLang}>
+    <FolderIconsContext.Provider value={folderIcons}>
     <div className="app">
       <TabBar
         tabs={tabs}
@@ -2067,6 +2142,17 @@ export default function App() {
         />
       )}
       {menu && <ContextMenu state={menu} actions={menuActions()} onClose={() => setMenu(null)} />}
+      {dialog?.type === "folderIcon" && (
+        <FolderIconDialog
+          initial={dialog.icon}
+          color={folderColors[dialog.paths[0]]}
+          onCancel={() => setDialog(null)}
+          onSave={(icon) => {
+            updateFolderIcons(dialog.paths, () => icon);
+            setDialog(null);
+          }}
+        />
+      )}
       <Dialogs
         dialog={dialog}
         onClose={() => setDialog(null)}
@@ -2117,6 +2203,7 @@ export default function App() {
       )}
       {toast && <div className="toast">{toast}</div>}
     </div>
+    </FolderIconsContext.Provider>
     </I18nProvider>
   );
 }

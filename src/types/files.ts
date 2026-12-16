@@ -148,7 +148,21 @@ export type DialogState =
   | { type: "confirmPermanentDelete"; entries: FileEntry[] }
   | { type: "fileeConvert"; entries: FileEntry[] }
   | { type: "newTag" }
+  | { type: "folderIcon"; paths: string[]; icon: FolderIcon }
   | null;
+
+export type FolderIconStyle = "inside" | "shape" | "original";
+
+export interface FolderIcon {
+  image: string;
+  style: FolderIconStyle;
+  /** Largura / altura da imagem. */
+  aspect: number;
+  /** Parte visível no recorte: 0 a 1 em cada eixo, 0.5 é o centro. */
+  x: number;
+  y: number;
+  zoom: number;
+}
 
 export interface TagDef {
   id: string;
