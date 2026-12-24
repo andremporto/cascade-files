@@ -1,10 +1,13 @@
-use crate::fs_ops::{entry_from_path, home_dir, sort_entries, RECENT_PATH, TRASH_PATH};
+use crate::fs_ops::{RECENT_PATH, TRASH_PATH, entry_from_path, sort_entries};
+use crate::host::{host_command, is_flatpak, sanitize_appimage_env};
 use crate::models::{
-    AppCandidate, CleanerCategory, CleanerResult, DriveInfo, DriveStorageReport, FileEntry, FolderIcon,
-    InitialTarget, NetworkMount, SidebarPlace, StorageCategory, SystemClipboardData,
-    SystemPreferences, TagDef, TagsStore, UpdateInfo, WindowControlAssetSet, WindowControlsAssets,
-    WindowControlsDotColors, WindowControlsTheme,
+    AppCandidate, DriveInfo, DriveStorageReport, FileEntry, FolderIcon, InitialTarget,
+    NetworkMount, SidebarPlace, StorageCategory, SystemClipboardData, SystemPreferences, TagDef,
+    TagsStore, UpdateInfo, WindowControlAssetSet, WindowControlsAssets, WindowControlsDotColors,
+    WindowControlsTheme,
 };
+use crate::paths::{config_file, config_home, home_dir};
+use crate::user_error::UserError;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -14,53 +17,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 #[cfg(target_os = "linux")]
 use std::sync::{Mutex, OnceLock};
-
-pub(crate) fn is_flatpak() -> bool {
-    std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists()
-}
-
-const APPIMAGE_SANITIZE_ENV_VARS: &[&str] = &[
-    "LD_LIBRARY_PATH",
-    "LD_PRELOAD",
-    "GIO_EXTRA_MODULES",
-    "GIO_MODULE_DIR",
-    "GDK_PIXBUF_MODULE_FILE",
-    "GDK_PIXBUF_MODULEDIR",
-    "GTK_PATH",
-    "GTK_EXE_PREFIX",
-    "GTK_IM_MODULE_FILE",
-    "GSETTINGS_SCHEMA_DIR",
-    "QT_PLUGIN_PATH",
-    "QML2_IMPORT_PATH",
-    "GST_PLUGIN_PATH",
-    "GST_PLUGIN_SYSTEM_PATH",
-    "GST_PLUGIN_SCANNER",
-];
-
-fn sanitize_appimage_env(cmd: &mut Command) {
-    for var in APPIMAGE_SANITIZE_ENV_VARS {
-        cmd.env_remove(var);
-    }
-    if let Ok(orig) = std::env::var("APPIMAGE_ORIG_LD_LIBRARY_PATH") {
-        if !orig.is_empty() {
-            cmd.env("LD_LIBRARY_PATH", orig);
-        }
-    }
-}
-
-pub(crate) fn host_command(program: &str) -> Command {
-    if is_flatpak() {
-        let mut c = Command::new("flatpak-spawn");
-        c.arg("--host").arg(program);
-        c
-    } else {
-        let mut c = Command::new(program);
-        if std::env::var_os("APPIMAGE").is_some() {
-            sanitize_appimage_env(&mut c);
-        }
-        c
-    }
-}
 
 fn host_has_bin(program: &str) -> bool {
     host_command("sh")
@@ -72,10 +28,7 @@ fn host_has_bin(program: &str) -> bool {
 
 fn parse_user_dirs(home: &Path) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    let cfg = std::env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home.join(".config"))
-        .join("user-dirs.dirs");
+    let cfg = config_home().join("user-dirs.dirs");
     let Ok(content) = fs::read_to_string(cfg) else {
         return map;
     };
@@ -176,13 +129,60 @@ pub async fn get_sidebar_places() -> Result<Vec<SidebarPlace>, String> {
             xdg_dir(&map, key, xdg, fallback).map(|path| p(id, name, path, icon, "standard"))
         };
         Ok([
-            Some(p("home", "Pasta pessoal", home.to_string_lossy().to_string(), "home", "standard")),
-            Some(p("recent", "Recentes", RECENT_PATH.into(), "clock", "recent")),
-            user("documents", "Documentos", "XDG_DOCUMENTS_DIR", "DOCUMENTS", "Documents", "file-text"),
-            user("pictures", "Imagens", "XDG_PICTURES_DIR", "PICTURES", "Pictures", "image"),
-            user("music", "Músicas", "XDG_MUSIC_DIR", "MUSIC", "Music", "music"),
-            user("videos", "Vídeos", "XDG_VIDEOS_DIR", "VIDEOS", "Videos", "film"),
-            user("downloads", "Downloads", "XDG_DOWNLOAD_DIR", "DOWNLOAD", "Downloads", "download"),
+            Some(p(
+                "home",
+                "Pasta pessoal",
+                home.to_string_lossy().to_string(),
+                "home",
+                "standard",
+            )),
+            Some(p(
+                "recent",
+                "Recentes",
+                RECENT_PATH.into(),
+                "clock",
+                "recent",
+            )),
+            user(
+                "documents",
+                "Documentos",
+                "XDG_DOCUMENTS_DIR",
+                "DOCUMENTS",
+                "Documents",
+                "file-text",
+            ),
+            user(
+                "pictures",
+                "Imagens",
+                "XDG_PICTURES_DIR",
+                "PICTURES",
+                "Pictures",
+                "image",
+            ),
+            user(
+                "music",
+                "Músicas",
+                "XDG_MUSIC_DIR",
+                "MUSIC",
+                "Music",
+                "music",
+            ),
+            user(
+                "videos",
+                "Vídeos",
+                "XDG_VIDEOS_DIR",
+                "VIDEOS",
+                "Videos",
+                "film",
+            ),
+            user(
+                "downloads",
+                "Downloads",
+                "XDG_DOWNLOAD_DIR",
+                "DOWNLOAD",
+                "Downloads",
+                "download",
+            ),
             Some(p("trash", "Lixeira", TRASH_PATH.into(), "trash", "trash")),
         ]
         .into_iter()
@@ -232,7 +232,12 @@ pub async fn list_drives() -> Result<Vec<DriveInfo>, String> {
 
 fn list_drives_sync() -> Result<Vec<DriveInfo>, String> {
     let out = host_command("lsblk")
-        .args(["-J", "-b", "-o", "NAME,LABEL,MOUNTPOINT,SIZE,RM,HOTPLUG,FSTYPE,TYPE"])
+        .args([
+            "-J",
+            "-b",
+            "-o",
+            "NAME,LABEL,MOUNTPOINT,SIZE,RM,HOTPLUG,FSTYPE,TYPE",
+        ])
         .output()
         .map_err(|e| e.to_string())?;
     let json: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
@@ -251,7 +256,10 @@ fn list_drives_sync() -> Result<Vec<DriveInfo>, String> {
         if parts.len() >= 4 {
             let n = parts.len();
             let target = parts[..n - 3].join(" ");
-            let nums: Vec<u64> = parts[n - 3..].iter().map(|v| v.parse().unwrap_or(0)).collect();
+            let nums: Vec<u64> = parts[n - 3..]
+                .iter()
+                .map(|v| v.parse().unwrap_or(0))
+                .collect();
             usage.insert(target, (nums[0], nums[1], nums[2]));
         }
     }
@@ -270,10 +278,11 @@ fn list_drives_sync() -> Result<Vec<DriveInfo>, String> {
         {
             continue;
         }
-        let (total, used, avail) = usage
-            .get(&mp)
-            .copied()
-            .unwrap_or((jnum(&n, "size"), 0, jnum(&n, "size")));
+        let (total, used, avail) =
+            usage
+                .get(&mp)
+                .copied()
+                .unwrap_or((jnum(&n, "size"), 0, jnum(&n, "size")));
         let label = jstr(&n, "label");
         let display = if mp == "/" {
             "Sistema de Arquivos".to_string()
@@ -314,7 +323,7 @@ pub async fn eject_drive(mount_point: String) -> Result<(), String> {
         if ok(&["mount", "-e"]) || ok(&["mount", "-u"]) {
             Ok(())
         } else {
-            Err("Não foi possível ejetar o dispositivo.".into())
+            Err(UserError::EjectFailed.into())
         }
     })
     .await
@@ -381,7 +390,7 @@ fn spawn_detached(cmd: &str, args: &[&str]) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Falha ao executar {cmd}: {e}"))
+        .map_err(|_| UserError::LaunchFailed.into())
 }
 
 #[tauri::command]
@@ -408,10 +417,8 @@ fn desktop_field(content: &str, key: &str) -> Option<String> {
             in_entry = line == "[Desktop Entry]";
             continue;
         }
-        if in_entry {
-            if let Some(v) = line.strip_prefix(&prefix) {
-                return Some(v.to_string());
-            }
+        if in_entry && let Some(v) = line.strip_prefix(&prefix) {
+            return Some(v.to_string());
         }
     }
     None
@@ -421,7 +428,10 @@ pub fn parse_gio_mime_ids(stdout: &str) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     for line in stdout.lines() {
         let token = line.rsplit(':').next().unwrap_or(line).trim();
-        if token.ends_with(".desktop") && !token.contains(char::is_whitespace) && !ids.iter().any(|i| i == token) {
+        if token.ends_with(".desktop")
+            && !token.contains(char::is_whitespace)
+            && !ids.iter().any(|i| i == token)
+        {
             ids.push(token.to_string());
         }
     }
@@ -470,15 +480,16 @@ fn list_open_with_apps_sync(path: String) -> Result<Vec<AppCandidate>, String> {
 
 #[tauri::command]
 pub fn open_path_with(path: String, desktop_id: String) -> Result<(), String> {
+    // O gtk-launch roda solto: sem conferir aqui, um arquivo sumido falharia em silêncio.
+    if fs::symlink_metadata(&path).is_err() {
+        return Err(UserError::Missing.into());
+    }
     let id = desktop_id.trim_end_matches(".desktop");
     spawn_detached("gtk-launch", &[id, &path])
 }
 
 fn pinned_file() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home_dir().join(".config"));
-    base.join("cascade-files/pinned.json")
+    config_file("pinned.json")
 }
 
 #[tauri::command]
@@ -500,9 +511,16 @@ pub fn save_pinned_paths(paths: Vec<String>) -> Result<(), String> {
 
 #[tauri::command]
 pub fn open_in_terminal(path: String) -> Result<(), String> {
-    let mut dir = if path.starts_with("cascade://") { home_dir() } else { PathBuf::from(&path) };
+    let mut dir = if path.starts_with("cascade://") {
+        home_dir()
+    } else {
+        PathBuf::from(&path)
+    };
     if !dir.is_dir() {
-        dir = dir.parent().map(|p| p.to_path_buf()).unwrap_or_else(home_dir);
+        dir = dir
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(home_dir);
     }
     let d = dir.to_string_lossy().to_string();
     let wd = format!("--working-directory={d}");
@@ -535,7 +553,7 @@ pub fn open_in_terminal(path: String) -> Result<(), String> {
             return Ok(());
         }
     }
-    Err("Nenhum terminal encontrado.".into())
+    Err(UserError::NoTerminal.into())
 }
 
 fn find_filee_bin() -> Option<PathBuf> {
@@ -699,11 +717,11 @@ fn parse_uri_list(bytes: &[u8]) -> Vec<String> {
 
 #[cfg(any(target_os = "linux", test))]
 fn parse_kde_cutselection(bytes: &[u8]) -> bool {
-    String::from_utf8_lossy(bytes)
-        .trim_matches(|c: char| c.is_whitespace() || c == '\0')
-        == "1"
+    String::from_utf8_lossy(bytes).trim_matches(|c: char| c.is_whitespace() || c == '\0') == "1"
 }
 
+// Um push por formato, cada um com o seu comentário e índice.
+#[allow(clippy::vec_init_then_push)]
 #[tauri::command]
 pub async fn set_system_clipboard(
     app: tauri::AppHandle,
@@ -745,18 +763,19 @@ pub async fn set_system_clipboard(
                 .extension()
                 .map(|e| e.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
-            if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp") {
-                if let Ok(meta) = fs::metadata(p) {
-                    if meta.len() <= 25 * 1024 * 1024 {
-                        png_bytes = if ext == "png" {
-                            fs::read(p).ok()
-                        } else {
-                            gdk_pixbuf::Pixbuf::from_file(p)
-                                .ok()
-                                .and_then(|pb| pb.save_to_bufferv("png", &[]).ok())
-                        };
-                    }
-                }
+            if matches!(
+                ext.as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp"
+            ) && let Ok(meta) = fs::metadata(p)
+                && meta.len() <= 25 * 1024 * 1024
+            {
+                png_bytes = if ext == "png" {
+                    fs::read(p).ok()
+                } else {
+                    gdk_pixbuf::Pixbuf::from_file(p)
+                        .ok()
+                        .and_then(|pb| pb.save_to_bufferv("png", &[]).ok())
+                };
             }
         }
 
@@ -843,17 +862,19 @@ pub async fn set_system_clipboard(
                 clipboard.store();
                 let _ = tx.send(Ok(()));
             } else {
-                let _ = tx.send(Err("Falha ao definir a área de transferência do sistema.".into()));
+                let _ = tx.send(Err(
+                    "Falha ao definir a área de transferência do sistema.".into()
+                ));
             }
         })
         .map_err(|e| e.to_string())?;
 
-        return tauri::async_runtime::spawn_blocking(move || {
+        tauri::async_runtime::spawn_blocking(move || {
             rx.recv_timeout(std::time::Duration::from_secs(3))
                 .unwrap_or_else(|e| Err(e.to_string()))
         })
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -880,11 +901,11 @@ pub async fn get_system_clipboard(app: tauri::AppHandle) -> Result<SystemClipboa
             clipboard.request_contents(
                 &gdk::Atom::intern("x-special/gnome-copied-files"),
                 move |cb, sel| {
-                    if sel.length() > 0 {
-                        if let Some(data) = parse_gnome_copied_files(&sel.data()) {
-                            let _ = tx.send(data);
-                            return;
-                        }
+                    if sel.length() > 0
+                        && let Some(data) = parse_gnome_copied_files(&sel.data())
+                    {
+                        let _ = tx.send(data);
+                        return;
                     }
                     cb.request_contents(
                         &gdk::Atom::intern("text/uri-list"),
@@ -964,10 +985,10 @@ static MIME_ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceL
 /// Forgets resolved file-type icons, e.g. after the icon theme changed.
 #[cfg(target_os = "linux")]
 pub(crate) fn clear_mime_icon_cache() {
-    if let Some(cache) = MIME_ICON_CACHE.get() {
-        if let Ok(mut guard) = cache.lock() {
-            guard.clear();
-        }
+    if let Some(cache) = MIME_ICON_CACHE.get()
+        && let Ok(mut guard) = cache.lock()
+    {
+        guard.clear();
     }
 }
 
@@ -1205,14 +1226,14 @@ fn classify_svg_tone(svg: &str) -> Option<AssetTone> {
                     end += 1;
                 }
                 let hex = &svg[start..end];
-                if hex.len() == 6 || hex.len() == 3 {
-                    if let Some((_, r, g, b)) = normalize_hex_color(&format!("#{hex}")) {
-                        if is_chromatic(r, g, b) {
-                            return Some(AssetTone::Chromatic);
-                        }
-                        sum_luma += 0.299 * r as f64 + 0.587 * g as f64 + 0.114 * b as f64;
-                        mono_count += 1;
+                if (hex.len() == 6 || hex.len() == 3)
+                    && let Some((_, r, g, b)) = normalize_hex_color(&format!("#{hex}"))
+                {
+                    if is_chromatic(r, g, b) {
+                        return Some(AssetTone::Chromatic);
                     }
+                    sum_luma += 0.299 * r as f64 + 0.587 * g as f64 + 0.114 * b as f64;
+                    mono_count += 1;
                 }
                 i = end;
                 continue;
@@ -1334,7 +1355,10 @@ fn encode_asset_file_with_tone(base_dir: &Path, rel: &str) -> Option<(String, Op
         _ => return None,
     };
     let tone = classify_asset_tone(&path);
-    Some((format!("data:{};base64,{}", mime, base64_encode(&bytes)), tone))
+    Some((
+        format!("data:{};base64,{}", mime, base64_encode(&bytes)),
+        tone,
+    ))
 }
 
 #[derive(Default)]
@@ -1465,17 +1489,17 @@ fn parse_css_window_controls(
                 }
             }
 
-            if prop == "background-color" {
-                if let Some(parsed) = normalize_hex_color(val) {
-                    for &(kind, is_normal, _, _, _) in &targets {
-                        if !is_normal {
-                            continue;
-                        }
-                        match kind {
-                            0 => min_color = Some(parsed.clone()),
-                            1 => max_color = Some(parsed.clone()),
-                            _ => close_color = Some(parsed.clone()),
-                        }
+            if prop == "background-color"
+                && let Some(parsed) = normalize_hex_color(val)
+            {
+                for &(kind, is_normal, _, _, _) in &targets {
+                    if !is_normal {
+                        continue;
+                    }
+                    match kind {
+                        0 => min_color = Some(parsed.clone()),
+                        1 => max_color = Some(parsed.clone()),
+                        _ => close_color = Some(parsed.clone()),
                     }
                 }
             }
@@ -1489,13 +1513,12 @@ fn parse_css_window_controls(
                 } else {
                     normalize_hex_color(val).map(|c| c.0)
                 };
-                if let Some(col) = resolved {
-                    if targets
+                if let Some(col) = resolved
+                    && targets
                         .iter()
                         .any(|&(_, _, is_hover, _, is_backdrop)| is_hover && !is_backdrop)
-                    {
-                        hover_icon_color = Some(col);
-                    }
+                {
+                    hover_icon_color = Some(col);
                 }
             }
         }
@@ -1550,7 +1573,10 @@ fn parse_css_window_controls(
         max_assets.normal_tone,
         close_assets.normal_tone,
     ];
-    let combined_tone = if tones.iter().any(|t| matches!(t, Some(AssetTone::Chromatic))) {
+    let combined_tone = if tones
+        .iter()
+        .any(|t| matches!(t, Some(AssetTone::Chromatic)))
+    {
         Some(AssetTone::Chromatic)
     } else if tones
         .iter()
@@ -1576,22 +1602,18 @@ fn load_css_with_imports(path: &Path) -> Option<(String, PathBuf)> {
     if raw.len() < 4096 && raw.contains("@import") {
         for line in raw.lines() {
             let l = line.trim();
-            if l.starts_with("@import") {
-                if let Some(rel) = extract_urls(l)
-                    .into_iter()
-                    .next()
-                    .or_else(|| {
-                        l.split('"')
-                            .nth(1)
-                            .or_else(|| l.split('\'').nth(1))
-                            .map(|s| s.to_string())
-                    })
-                {
-                    let target = parent.join(rel);
-                    if let Ok(imported) = fs::read_to_string(&target) {
-                        let base = target.parent().unwrap_or(&parent).to_path_buf();
-                        return Some((imported, base));
-                    }
+            if l.starts_with("@import")
+                && let Some(rel) = extract_urls(l).into_iter().next().or_else(|| {
+                    l.split('"')
+                        .nth(1)
+                        .or_else(|| l.split('\'').nth(1))
+                        .map(|s| s.to_string())
+                })
+            {
+                let target = parent.join(rel);
+                if let Ok(imported) = fs::read_to_string(&target) {
+                    let base = target.parent().unwrap_or(&parent).to_path_buf();
+                    return Some((imported, base));
                 }
             }
         }
@@ -1612,11 +1634,7 @@ pub(crate) fn read_gsetting(schema: &str, key: &str) -> Option<String> {
         .trim()
         .trim_matches(|c| c == '\'' || c == '"')
         .to_string();
-    if val.is_empty() {
-        None
-    } else {
-        Some(val)
-    }
+    if val.is_empty() { None } else { Some(val) }
 }
 
 #[cfg(target_os = "linux")]
@@ -1757,7 +1775,8 @@ fn parse_posix_locale(raw: &str) -> Option<String> {
     }
     let no_enc = first.split('.').next().unwrap_or(first);
     let no_mod = no_enc.split('@').next().unwrap_or(no_enc).trim();
-    if no_mod.is_empty() || no_mod.eq_ignore_ascii_case("C") || no_mod.eq_ignore_ascii_case("POSIX") {
+    if no_mod.is_empty() || no_mod.eq_ignore_ascii_case("C") || no_mod.eq_ignore_ascii_case("POSIX")
+    {
         return None;
     }
     Some(no_mod.replace('_', "-"))
@@ -1835,7 +1854,12 @@ fn parse_portal_accent_color(stdout: &str) -> Option<String> {
         return None;
     }
     let to8 = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
-    Some(format!("#{:02x}{:02x}{:02x}", to8(rgb[0]), to8(rgb[1]), to8(rgb[2])))
+    Some(format!(
+        "#{:02x}{:02x}{:02x}",
+        to8(rgb[0]),
+        to8(rgb[1]),
+        to8(rgb[2])
+    ))
 }
 
 /// Maps GNOME 47+ `accent-color` names to libadwaita's accent colors.
@@ -1866,8 +1890,13 @@ fn parse_kdeglobals_accent_color(content: &str) -> Option<String> {
             section = line[1..line.len() - 1].to_ascii_lowercase();
             continue;
         }
-        let Some((k, v)) = line.split_once('=') else { continue };
-        let rgb: Vec<u8> = v.split(',').filter_map(|p| p.trim().parse::<u8>().ok()).collect();
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let rgb: Vec<u8> = v
+            .split(',')
+            .filter_map(|p| p.trim().parse::<u8>().ok())
+            .collect();
         if rgb.len() < 3 {
             continue;
         }
@@ -1895,14 +1924,13 @@ fn detect_system_accent_color() -> Option<String> {
         {
             return Some(c);
         }
-        if detect_desktop() == "kde" {
-            if let Some(c) = fs::read_to_string(home_dir().join(".config/kdeglobals"))
+        if detect_desktop() == "kde"
+            && let Some(c) = fs::read_to_string(home_dir().join(".config/kdeglobals"))
                 .ok()
                 .as_deref()
                 .and_then(parse_kdeglobals_accent_color)
-            {
-                return Some(c);
-            }
+        {
+            return Some(c);
         }
         read_gsetting("org.gnome.desktop.interface", "accent-color")
             .as_deref()
@@ -1923,7 +1951,7 @@ fn clean_font_family(raw: &str) -> Option<String> {
 
 /// COSMIC stores the interface font as RON: `(family: "Open Sans", weight: Normal, ...)`.
 fn parse_cosmic_font(ron: &str) -> Option<String> {
-    let rest = &ron[ron.find("family")? ..];
+    let rest = &ron[ron.find("family")?..];
     let start = rest.find('"')? + 1;
     let end = start + rest[start..].find('"')?;
     clean_font_family(&rest[start..end])
@@ -1947,10 +1975,10 @@ fn parse_kde_font(content: &str) -> Option<String> {
             section = line[1..line.len() - 1].to_ascii_lowercase();
             continue;
         }
-        if section == "general" {
-            if let Some(v) = line.strip_prefix("font=") {
-                return clean_font_family(v.split(',').next().unwrap_or(""));
-            }
+        if section == "general"
+            && let Some(v) = line.strip_prefix("font=")
+        {
+            return clean_font_family(v.split(',').next().unwrap_or(""));
         }
     }
     None
@@ -1967,7 +1995,8 @@ fn detect_ui_font() -> Option<String> {
     {
         match detect_desktop() {
             "cosmic" => {
-                let user = home_dir().join(".config/cosmic/com.system76.CosmicTk/v1/interface_font");
+                let user =
+                    home_dir().join(".config/cosmic/com.system76.CosmicTk/v1/interface_font");
                 let system = Path::new("/usr/share/cosmic/com.system76.CosmicTk/v1/interface_font");
                 fs::read_to_string(user)
                     .ok()
@@ -2020,11 +2049,15 @@ fn parse_desktop_name(raw: &str) -> Option<&'static str> {
 /// "gnome", "kde", "cosmic", "xfce", "cinnamon", "mate", "lxqt" or "other". `XDG_CURRENT_DESKTOP` is passed into Flatpak
 /// sandboxes and AppImages alike.
 pub(crate) fn detect_desktop() -> &'static str {
-    for var in ["XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION"] {
-        if let Ok(v) = std::env::var(var) {
-            if let Some(d) = parse_desktop_name(&v) {
-                return d;
-            }
+    for var in [
+        "XDG_CURRENT_DESKTOP",
+        "XDG_SESSION_DESKTOP",
+        "DESKTOP_SESSION",
+    ] {
+        if let Ok(v) = std::env::var(var)
+            && let Some(d) = parse_desktop_name(&v)
+        {
+            return d;
         }
     }
     if std::env::var_os("KDE_FULL_SESSION").is_some() {
@@ -2059,10 +2092,10 @@ fn detect_system_color_scheme_with(theme_dark: Option<bool>) -> String {
                 return "light".into();
             }
         }
-        if let Ok(kde) = fs::read_to_string(home_dir().join(".config/kdeglobals")) {
-            if let Some(scheme) = parse_kdeglobals_color_scheme(&kde) {
-                return scheme.into();
-            }
+        if let Ok(kde) = fs::read_to_string(home_dir().join(".config/kdeglobals"))
+            && let Some(scheme) = parse_kdeglobals_color_scheme(&kde)
+        {
+            return scheme.into();
         }
         if let Some(dark) = theme_dark {
             return if dark { "dark" } else { "light" }.into();
@@ -2070,14 +2103,16 @@ fn detect_system_color_scheme_with(theme_dark: Option<bool>) -> String {
         // GNOME's "default" is its light look (Settings → Appearance → Default).
         // Elsewhere the key is just GNOME's untouched default and says nothing.
         if detect_desktop() == "gnome"
-            && gnome_scheme.as_deref().is_some_and(|v| v.contains("default"))
+            && gnome_scheme
+                .as_deref()
+                .is_some_and(|v| v.contains("default"))
         {
             return "light".into();
         }
-        if let Some(gtk_theme) = read_gsetting("org.gnome.desktop.interface", "gtk-theme") {
-            if gtk_theme.to_ascii_lowercase().contains("dark") {
-                return "dark".into();
-            }
+        if let Some(gtk_theme) = read_gsetting("org.gnome.desktop.interface", "gtk-theme")
+            && gtk_theme.to_ascii_lowercase().contains("dark")
+        {
+            return "dark".into();
         }
         "unknown".into()
     }
@@ -2089,10 +2124,10 @@ fn detect_system_color_scheme() -> String {
 
 fn detect_system_locale() -> Option<String> {
     for var in ["LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"] {
-        if let Ok(val) = std::env::var(var) {
-            if let Some(loc) = parse_posix_locale(&val) {
-                return Some(loc);
-            }
+        if let Ok(val) = std::env::var(var)
+            && let Some(loc) = parse_posix_locale(&val)
+        {
+            return Some(loc);
         }
     }
     None
@@ -2101,9 +2136,13 @@ fn detect_system_locale() -> Option<String> {
 /// Reads a COSMIC toolkit flag such as `show_minimize` (stored as `true`/`false`).
 #[cfg(target_os = "linux")]
 fn read_cosmic_tk_flag(key: &str) -> Option<bool> {
-    let user = home_dir().join(".config/cosmic/com.system76.CosmicTk/v1").join(key);
+    let user = home_dir()
+        .join(".config/cosmic/com.system76.CosmicTk/v1")
+        .join(key);
     let system = Path::new("/usr/share/cosmic/com.system76.CosmicTk/v1").join(key);
-    let raw = fs::read_to_string(user).or_else(|_| fs::read_to_string(system)).ok()?;
+    let raw = fs::read_to_string(user)
+        .or_else(|_| fs::read_to_string(system))
+        .ok()?;
     parse_cosmic_bool(&raw)
 }
 
@@ -2161,35 +2200,34 @@ fn detect_window_controls_theme() -> WindowControlsTheme {
             "kde" => kwin_layout().or_else(gnome_layout),
             _ => gnome_layout().or_else(kwin_layout),
         };
-        let (side, buttons) = layout
-            .unwrap_or_else(|| {
-                (
-                    "right".into(),
-                    vec!["minimize".into(), "maximize".into(), "close".into()],
-                )
-            });
+        let (side, buttons) = layout.unwrap_or_else(|| {
+            (
+                "right".into(),
+                vec!["minimize".into(), "maximize".into(), "close".into()],
+            )
+        });
 
         let theme_name = read_gsetting("org.gnome.desktop.interface", "gtk-theme");
         let home = home_dir();
         let mut candidates = vec![home.join(".config/gtk-4.0/gtk.css")];
 
-        if let Some(ref name) = theme_name {
-            if !is_stock_theme(name) {
-                for ver in ["gtk-4.0", "gtk-3.0"] {
-                    candidates.push(home.join(".themes").join(name).join(ver).join("gtk.css"));
-                    candidates.push(
-                        home.join(".local/share/themes")
-                            .join(name)
-                            .join(ver)
-                            .join("gtk.css"),
-                    );
-                    candidates.push(
-                        PathBuf::from("/usr/share/themes")
-                            .join(name)
-                            .join(ver)
-                            .join("gtk.css"),
-                    );
-                }
+        if let Some(ref name) = theme_name
+            && !is_stock_theme(name)
+        {
+            for ver in ["gtk-4.0", "gtk-3.0"] {
+                candidates.push(home.join(".themes").join(name).join(ver).join("gtk.css"));
+                candidates.push(
+                    home.join(".local/share/themes")
+                        .join(name)
+                        .join(ver)
+                        .join("gtk.css"),
+                );
+                candidates.push(
+                    PathBuf::from("/usr/share/themes")
+                        .join(name)
+                        .join(ver)
+                        .join("gtk.css"),
+                );
             }
         }
 
@@ -2339,7 +2377,13 @@ mod appearance_watch {
     }
 
     /// File names whose change means the appearance may have changed.
-    const WATCHED_FILES: &[&str] = &["lxqt.conf", "kdeglobals", "settings.ini", "gtk.css", "colors.css"];
+    const WATCHED_FILES: &[&str] = &[
+        "lxqt.conf",
+        "kdeglobals",
+        "settings.ini",
+        "gtk.css",
+        "colors.css",
+    ];
 
     /// dconf paths of the interface settings GNOME, Cinnamon and MATE use.
     const DCONF_PREFIXES: &[&str] = &[
@@ -2381,39 +2425,79 @@ mod appearance_watch {
         arg0: Option<&str>,
         f: impl Fn(&gtk::glib::Variant) + 'static,
     ) {
-        let sub = bus.subscribe_to_signal(None, Some(interface), Some(member), path, arg0, gio::DBusSignalFlags::NONE, move |sig| {
-            f(sig.parameters)
-        });
+        let sub = bus.subscribe_to_signal(
+            None,
+            Some(interface),
+            Some(member),
+            path,
+            arg0,
+            gio::DBusSignalFlags::NONE,
+            move |sig| f(sig.parameters),
+        );
         SUBS.with(|s| s.borrow_mut().push(sub));
     }
 
     fn subscribe_dbus(bus: &gio::DBusConnection, tx: &Sender<&'static str>) {
         // Settings portal (GNOME, Plasma, COSMIC and others).
         let t = tx.clone();
-        on_signal(bus, "org.freedesktop.portal.Settings", "SettingChanged", Some("/org/freedesktop/portal/desktop"), None, move |params| {
-            let ns = params.try_child_value(0).and_then(|v| v.str().map(str::to_owned)).unwrap_or_default();
-            let key = params.try_child_value(1).and_then(|v| v.str().map(str::to_owned)).unwrap_or_default();
-            if portal_setting_matters(&ns, &key) {
-                let _ = t.send("portal");
-            }
-        });
+        on_signal(
+            bus,
+            "org.freedesktop.portal.Settings",
+            "SettingChanged",
+            Some("/org/freedesktop/portal/desktop"),
+            None,
+            move |params| {
+                let ns = params
+                    .try_child_value(0)
+                    .and_then(|v| v.str().map(str::to_owned))
+                    .unwrap_or_default();
+                let key = params
+                    .try_child_value(1)
+                    .and_then(|v| v.str().map(str::to_owned))
+                    .unwrap_or_default();
+                if portal_setting_matters(&ns, &key) {
+                    let _ = t.send("portal");
+                }
+            },
+        );
         // XFCE: xfconf announces every change of the xsettings channel.
         let t = tx.clone();
-        on_signal(bus, "org.xfce.Xfconf", "PropertyChanged", None, Some("xsettings"), move |_| {
-            let _ = t.send("xfconf");
-        });
+        on_signal(
+            bus,
+            "org.xfce.Xfconf",
+            "PropertyChanged",
+            None,
+            Some("xsettings"),
+            move |_| {
+                let _ = t.send("xfconf");
+            },
+        );
         // GNOME, Cinnamon, MATE: dconf writes.
         let t = tx.clone();
-        on_signal(bus, "ca.desrt.dconf.Writer", "Notify", None, None, move |params| {
-            if dconf_change_matters(params) {
-                let _ = t.send("dconf");
-            }
-        });
+        on_signal(
+            bus,
+            "ca.desrt.dconf.Writer",
+            "Notify",
+            None,
+            None,
+            move |params| {
+                if dconf_change_matters(params) {
+                    let _ = t.send("dconf");
+                }
+            },
+        );
         // Plasma: colors, icons and style changes.
         let t = tx.clone();
-        on_signal(bus, "org.kde.KGlobalSettings", "notifyChange", None, None, move |_| {
-            let _ = t.send("kde");
-        });
+        on_signal(
+            bus,
+            "org.kde.KGlobalSettings",
+            "notifyChange",
+            None,
+            None,
+            move |_| {
+                let _ = t.send("kde");
+            },
+        );
     }
 
     pub(super) fn portal_setting_matters(namespace: &str, key: &str) -> bool {
@@ -2429,7 +2513,10 @@ mod appearance_watch {
     /// dconf `Notify(prefix, changed_keys, tag)`: true when any changed key is
     /// under an interface path.
     fn dconf_change_matters(params: &gtk::glib::Variant) -> bool {
-        let Some(prefix) = params.try_child_value(0).and_then(|v| v.str().map(str::to_owned)) else {
+        let Some(prefix) = params
+            .try_child_value(0)
+            .and_then(|v| v.str().map(str::to_owned))
+        else {
             return false;
         };
         let keys: Vec<String> = params
@@ -2445,7 +2532,9 @@ mod appearance_watch {
     }
 
     pub(super) fn dconf_path_matters(path: &str) -> bool {
-        DCONF_PREFIXES.iter().any(|pre| path.starts_with(pre) || pre.starts_with(path))
+        DCONF_PREFIXES
+            .iter()
+            .any(|pre| path.starts_with(pre) || pre.starts_with(path))
     }
 
     fn watched_dirs() -> Vec<PathBuf> {
@@ -2480,14 +2569,18 @@ mod appearance_watch {
             return;
         }
         let is_cosmic = dir.components().any(|c| c.as_os_str() == "cosmic");
-        let Ok(monitor) = gio::File::for_path(&dir).monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
+        let Ok(monitor) = gio::File::for_path(&dir)
+            .monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
         else {
             return;
         };
         let t = tx.clone();
         monitor.connect_changed(move |_, file, other, event| {
             use gio::FileMonitorEvent as E;
-            if !matches!(event, E::ChangesDoneHint | E::Created | E::Deleted | E::MovedIn | E::Renamed) {
+            if !matches!(
+                event,
+                E::ChangesDoneHint | E::Created | E::Deleted | E::MovedIn | E::Renamed
+            ) {
                 return;
             }
             let named = |f: Option<&gio::File>| {
@@ -2566,35 +2659,56 @@ pub async fn check_for_updates(force: bool) -> Result<UpdateInfo, String> {
     .map_err(|e| e.to_string())?
 }
 
-fn config_file(name: &str) -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home_dir().join(".config"));
-    base.join("cascade-files").join(name)
-}
-
 fn default_tags() -> Vec<TagDef> {
     vec![
-        TagDef { id: "red".into(), name: "Vermelho".into(), color: "#ff3b30".into() },
-        TagDef { id: "orange".into(), name: "Laranja".into(), color: "#ff9500".into() },
-        TagDef { id: "yellow".into(), name: "Amarelo".into(), color: "#ffcc00".into() },
-        TagDef { id: "green".into(), name: "Verde".into(), color: "#34c759".into() },
-        TagDef { id: "blue".into(), name: "Azul".into(), color: "#007aff".into() },
-        TagDef { id: "purple".into(), name: "Roxo".into(), color: "#af52de".into() },
-        TagDef { id: "gray".into(), name: "Cinza".into(), color: "#8e8e93".into() },
+        TagDef {
+            id: "red".into(),
+            name: "Vermelho".into(),
+            color: "#ff3b30".into(),
+        },
+        TagDef {
+            id: "orange".into(),
+            name: "Laranja".into(),
+            color: "#ff9500".into(),
+        },
+        TagDef {
+            id: "yellow".into(),
+            name: "Amarelo".into(),
+            color: "#ffcc00".into(),
+        },
+        TagDef {
+            id: "green".into(),
+            name: "Verde".into(),
+            color: "#34c759".into(),
+        },
+        TagDef {
+            id: "blue".into(),
+            name: "Azul".into(),
+            color: "#007aff".into(),
+        },
+        TagDef {
+            id: "purple".into(),
+            name: "Roxo".into(),
+            color: "#af52de".into(),
+        },
+        TagDef {
+            id: "gray".into(),
+            name: "Cinza".into(),
+            color: "#8e8e93".into(),
+        },
     ]
 }
 
 #[tauri::command]
 pub fn get_tags_store() -> TagsStore {
     let path = config_file("tags.json");
-    if let Ok(raw) = fs::read_to_string(&path) {
-        if let Ok(mut parsed) = serde_json::from_str::<TagsStore>(&raw) {
-            if parsed.tags.is_empty() {
-                parsed.tags = default_tags();
-            }
-            return parsed;
+    if let Ok(raw) = fs::read_to_string(&path)
+        && let Ok(mut parsed) = serde_json::from_str::<TagsStore>(&raw)
+    {
+        if parsed.tags.is_empty() {
+            parsed.tags = default_tags();
         }
+        return parsed;
     }
     TagsStore {
         tags: default_tags(),
@@ -2620,10 +2734,10 @@ pub async fn list_tagged_entries(tag_id: String) -> Result<Vec<FileEntry>, Strin
         for (p_str, ids) in store.assignments {
             if ids.iter().any(|id| id == &tag_id) {
                 let p = Path::new(&p_str);
-                if p.exists() {
-                    if let Ok(entry) = entry_from_path(p) {
-                        out.push(entry);
-                    }
+                if p.exists()
+                    && let Ok(entry) = entry_from_path(p)
+                {
+                    out.push(entry);
                 }
             }
         }
@@ -2704,11 +2818,15 @@ fn maybe_downscale_raster_icon(source: &Path, ext: &str) -> Option<(Vec<u8>, &'s
         let (nw, nh) = if w >= h {
             (
                 MAX_FOLDER_ICON_DIM,
-                ((h as f64 * MAX_FOLDER_ICON_DIM as f64) / w as f64).round().max(1.0) as i32,
+                ((h as f64 * MAX_FOLDER_ICON_DIM as f64) / w as f64)
+                    .round()
+                    .max(1.0) as i32,
             )
         } else {
             (
-                ((w as f64 * MAX_FOLDER_ICON_DIM as f64) / h as f64).round().max(1.0) as i32,
+                ((w as f64 * MAX_FOLDER_ICON_DIM as f64) / h as f64)
+                    .round()
+                    .max(1.0) as i32,
                 MAX_FOLDER_ICON_DIM,
             )
         };
@@ -2849,8 +2967,8 @@ fn classify_storage_bucket(path: &Path, is_root_fs: bool) -> usize {
         | "avif" | "heic" | "psd" | "psb" | "raw" | "cr2" | "nef" | "dng" => 1,
         "pdf" | "doc" | "docx" | "odt" | "rtf" | "xls" | "xlsx" | "ods" | "ppt" | "pptx"
         | "odp" | "txt" | "md" | "csv" | "json" | "xml" | "yaml" | "yml" | "toml" | "html"
-        | "css" | "js" | "ts" | "tsx" | "rs" | "py" | "c" | "cpp" | "h" | "java" | "go"
-        | "sh" | "sql" | "epub" => 2,
+        | "css" | "js" | "ts" | "tsx" | "rs" | "py" | "c" | "cpp" | "h" | "java" | "go" | "sh"
+        | "sql" | "epub" => 2,
         "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "wmv" | "flv" => 3,
         "mp3" | "wav" | "flac" | "ogg" | "m4a" | "opus" | "aac" | "wma" => 4,
         _ => 5,
@@ -2910,10 +3028,10 @@ fn analyze_dir_categories_sync(
             #[cfg(unix)]
             if same_dev {
                 use std::os::unix::fs::MetadataExt;
-                if let Some(rd_id) = root_dev {
-                    if sym.dev() != rd_id {
-                        continue;
-                    }
+                if let Some(rd_id) = root_dev
+                    && sym.dev() != rd_id
+                {
+                    continue;
                 }
             }
             if sym.is_dir() {
@@ -2998,7 +3116,7 @@ pub async fn analyze_drive_storage(mount_point: String) -> Result<DriveStorageRe
             let mut b = [0u64; 5];
             let mut c = [0u64; 5];
             let mut part = false;
-            let home = crate::fs_ops::home_dir();
+            let home = home_dir();
             let home_on_root = {
                 #[cfg(unix)]
                 {
@@ -3014,8 +3132,7 @@ pub async fn analyze_drive_storage(mount_point: String) -> Result<DriveStorageRe
                 }
             };
             if home_on_root {
-                let (hb, hc, hp) =
-                    analyze_dir_categories_sync(&home, true, false, 250_000, 5_000);
+                let (hb, hc, hp) = analyze_dir_categories_sync(&home, true, false, 250_000, 5_000);
                 for i in 0..5 {
                     b[i] = b[i].saturating_add(hb[i]);
                     c[i] = c[i].saturating_add(hc[i]);
@@ -3102,568 +3219,6 @@ pub async fn analyze_drive_storage(mount_point: String) -> Result<DriveStorageRe
     .map_err(|e| e.to_string())?
 }
 
-fn dir_size_and_count(root: &Path) -> (u64, u64) {
-    if !root.exists() {
-        return (0, 0);
-    }
-    let mut total_bytes = 0u64;
-    let mut count = 0u64;
-    let mut queue = std::collections::VecDeque::new();
-    queue.push_back(root.to_path_buf());
-    while let Some(dir) = queue.pop_front() {
-        let Ok(rd) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for item in rd.flatten() {
-            let p = item.path();
-            let Ok(sym) = fs::symlink_metadata(&p) else {
-                continue;
-            };
-            if sym.file_type().is_symlink() {
-                count = count.saturating_add(1);
-                continue;
-            }
-            if sym.is_dir() {
-                queue.push_back(p);
-            } else if sym.is_file() {
-                total_bytes = total_bytes.saturating_add(sym.len());
-                count = count.saturating_add(1);
-            }
-        }
-    }
-    (total_bytes, count)
-}
-
-fn clear_dir_contents(dir: &Path, skip_names: &[&str]) -> (u64, Vec<String>) {
-    let mut freed = 0u64;
-    let mut errors = Vec::new();
-    let Ok(rd) = fs::read_dir(dir) else {
-        return (0, errors);
-    };
-    for item in rd.flatten() {
-        let name = item.file_name().to_string_lossy().to_string();
-        if skip_names.iter().any(|&s| s == name) {
-            continue;
-        }
-        let p = item.path();
-        let Ok(sym) = fs::symlink_metadata(&p) else {
-            continue;
-        };
-        if sym.file_type().is_symlink() || sym.is_file() {
-            let sz = if sym.is_file() { sym.len() } else { 0 };
-            match fs::remove_file(&p) {
-                Ok(_) => freed = freed.saturating_add(sz),
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotFound
-                    ) => {}
-                Err(e) => errors.push(format!("{}: {}", p.display(), e)),
-            }
-        } else if sym.is_dir() {
-            let (sz, _) = dir_size_and_count(&p);
-            match fs::remove_dir_all(&p) {
-                Ok(_) => freed = freed.saturating_add(sz),
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotFound
-                    ) => {}
-                Err(e) => errors.push(format!("{}: {}", p.display(), e)),
-            }
-        }
-    }
-    (freed, errors)
-}
-
-/// Apaga as imagens copiadas e a lista que liga cada pasta à sua imagem.
-fn clear_folder_icons(icons_dir: &Path, index: &Path) -> (u64, Vec<String>) {
-    let (freed, mut errors) = clear_dir_contents(icons_dir, &[]);
-    if let Err(e) = fs::remove_file(index) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            errors.push(format!("{}: {}", index.display(), e));
-        }
-    }
-    (freed, errors)
-}
-
-fn current_uid() -> Option<u32> {
-    Command::new("id")
-        .arg("-u")
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().ok())
-}
-
-const USER_CACHE_SKIP: &[&str] = &[
-    "thumbnails",
-    "cascade-files",
-    "dconf",
-    "fontconfig",
-    "mesa_shader_cache",
-    "gstreamer-1.0",
-    "tracker3",
-    "gvfs",
-    "ibus",
-];
-
-fn measure_user_cache(cache_dir: &Path) -> (u64, u64) {
-    let mut total = 0u64;
-    let mut count = 0u64;
-    let Ok(rd) = fs::read_dir(cache_dir) else {
-        return (0, 0);
-    };
-    for item in rd.flatten() {
-        let name = item.file_name().to_string_lossy().to_string();
-        if USER_CACHE_SKIP.iter().any(|&s| s == name) {
-            continue;
-        }
-        let p = item.path();
-        let Ok(sym) = fs::symlink_metadata(&p) else {
-            continue;
-        };
-        if sym.is_dir() {
-            let (b, c) = dir_size_and_count(&p);
-            total = total.saturating_add(b);
-            count = count.saturating_add(c);
-        } else if sym.is_file() {
-            total = total.saturating_add(sym.len());
-            count = count.saturating_add(1);
-        }
-    }
-    (total, count)
-}
-
-fn measure_flatpak_cache(var_app_dir: &Path) -> (u64, u64) {
-    let mut total = 0u64;
-    let mut count = 0u64;
-    let Ok(rd) = fs::read_dir(var_app_dir) else {
-        return (0, 0);
-    };
-    for item in rd.flatten() {
-        let cdir = item.path().join("cache");
-        if cdir.is_dir() {
-            let (b, c) = dir_size_and_count(&cdir);
-            total = total.saturating_add(b);
-            count = count.saturating_add(c);
-        }
-    }
-    (total, count)
-}
-
-fn measure_old_user_tmp(uid: Option<u32>) -> (u64, u64) {
-    let Some(my_uid) = uid else {
-        return (0, 0);
-    };
-    let mut total = 0u64;
-    let mut count = 0u64;
-    let cutoff = std::time::Duration::from_secs(24 * 3600);
-    let now = std::time::SystemTime::now();
-    let Ok(rd) = fs::read_dir("/tmp") else {
-        return (0, 0);
-    };
-    for item in rd.flatten() {
-        let p = item.path();
-        let Ok(sym) = fs::symlink_metadata(&p) else {
-            continue;
-        };
-        if !sym.is_file() {
-            continue;
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            if sym.uid() != my_uid {
-                continue;
-            }
-        }
-        if let Ok(mtime) = sym.modified() {
-            if now.duration_since(mtime).unwrap_or_default() >= cutoff {
-                total = total.saturating_add(sym.len());
-                count = count.saturating_add(1);
-            }
-        }
-    }
-    (total, count)
-}
-
-fn measure_apt_cache() -> (u64, u64) {
-    let dir = Path::new("/var/cache/apt/archives");
-    let Ok(rd) = fs::read_dir(dir) else {
-        return (0, 0);
-    };
-    let mut total = 0u64;
-    let mut count = 0u64;
-    for item in rd.flatten() {
-        let p = item.path();
-        if p.extension().and_then(|e| e.to_str()) == Some("deb") {
-            if let Ok(m) = fs::symlink_metadata(&p) {
-                if m.is_file() {
-                    total = total.saturating_add(m.len());
-                    count = count.saturating_add(1);
-                }
-            }
-        }
-    }
-    (total, count)
-}
-
-fn measure_pacman_cache() -> (u64, u64) {
-    let dir = Path::new("/var/cache/pacman/pkg");
-    let Ok(rd) = fs::read_dir(dir) else {
-        return (0, 0);
-    };
-    let mut total = 0u64;
-    let mut count = 0u64;
-    for item in rd.flatten() {
-        let p = item.path();
-        if let Ok(m) = fs::symlink_metadata(&p) {
-            if m.is_file() {
-                total = total.saturating_add(m.len());
-                count = count.saturating_add(1);
-            }
-        }
-    }
-    (total, count)
-}
-
-fn measure_dnf_cache() -> (u64, u64) {
-    let (b1, c1) = dir_size_and_count(Path::new("/var/cache/dnf"));
-    let (b2, c2) = dir_size_and_count(Path::new("/var/cache/libdnf5"));
-    (b1.saturating_add(b2), c1.saturating_add(c2))
-}
-
-fn scan_cleaner_sync() -> Vec<CleanerCategory> {
-    let home = home_dir();
-    let cache_dir = std::env::var("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home.join(".cache"));
-    let data_dir = std::env::var("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home.join(".local/share"));
-
-    let (trash_f_b, trash_f_c) = dir_size_and_count(&data_dir.join("Trash/files"));
-    let (trash_i_b, trash_i_c) = dir_size_and_count(&data_dir.join("Trash/info"));
-
-    let (th_b, th_c) = dir_size_and_count(&cache_dir.join("thumbnails"));
-    let (cc_b, cc_c) = dir_size_and_count(&cache_dir.join("cascade-files"));
-
-    let (uc_b, uc_c) = measure_user_cache(&cache_dir);
-    let (fp_b, fp_c) = measure_flatpak_cache(&home.join(".var/app"));
-    let (tmp_b, tmp_c) = measure_old_user_tmp(current_uid());
-
-    let mut categories = vec![
-        CleanerCategory {
-            id: "trash".into(),
-            name: "Lixeira".into(),
-            description: "Arquivos excluídos aguardando remoção definitiva".into(),
-            bytes: trash_f_b.saturating_add(trash_i_b),
-            item_count: trash_f_c.saturating_add(trash_i_c),
-            requires_root: false,
-            default_selected: true,
-        },
-        CleanerCategory {
-            id: "thumbnails".into(),
-            name: "Miniaturas e Previews".into(),
-            description: "Cache de miniaturas do sistema e prévias do Cascade".into(),
-            bytes: th_b.saturating_add(cc_b),
-            item_count: th_c.saturating_add(cc_c),
-            requires_root: false,
-            default_selected: true,
-        },
-        CleanerCategory {
-            id: "user_cache".into(),
-            name: "Cache de Aplicativos".into(),
-            description: "Arquivos temporários em ~/.cache (configurações intactas)".into(),
-            bytes: uc_b,
-            item_count: uc_c,
-            requires_root: false,
-            default_selected: true,
-        },
-        CleanerCategory {
-            id: "flatpak_cache".into(),
-            name: "Cache de Apps Flatpak".into(),
-            description: "Somente subpastas cache/ em ~/.var/app".into(),
-            bytes: fp_b,
-            item_count: fp_c,
-            requires_root: false,
-            default_selected: true,
-        },
-        CleanerCategory {
-            id: "user_tmp".into(),
-            name: "Temporários Antigos".into(),
-            description: "Arquivos do seu usuário em /tmp com mais de 24 horas".into(),
-            bytes: tmp_b,
-            item_count: tmp_c,
-            requires_root: false,
-            default_selected: true,
-        },
-    ];
-
-    // Só aparece para quem usa ícones personalizados.
-    let (icons_b, icons_c) = dir_size_and_count(&folder_icons_dir());
-    if icons_c > 0 {
-        categories.push(CleanerCategory {
-            id: "folder_icons".into(),
-            name: "Ícones de Pastas".into(),
-            description: "Imagens dos ícones personalizados. Ao limpar, as pastas voltam ao ícone padrão".into(),
-            bytes: icons_b,
-            item_count: icons_c,
-            requires_root: false,
-            default_selected: false,
-        });
-    }
-
-    if Path::new("/var/cache/apt/archives").is_dir() {
-        let (apt_b, apt_c) = measure_apt_cache();
-        categories.push(CleanerCategory {
-            id: "apt_cache".into(),
-            name: "Cache de Pacotes APT".into(),
-            description: "Instaladores .deb já aplicados em /var/cache/apt/archives".into(),
-            bytes: apt_b,
-            item_count: apt_c,
-            requires_root: true,
-            default_selected: false,
-        });
-    }
-
-    if Path::new("/var/cache/pacman/pkg").is_dir() {
-        let (pac_b, pac_c) = measure_pacman_cache();
-        categories.push(CleanerCategory {
-            id: "pacman_cache".into(),
-            name: "Cache de Pacotes Pacman".into(),
-            description: "Pacotes baixados em /var/cache/pacman/pkg".into(),
-            bytes: pac_b,
-            item_count: pac_c,
-            requires_root: true,
-            default_selected: false,
-        });
-    }
-
-    if Path::new("/var/cache/dnf").is_dir() || Path::new("/var/cache/libdnf5").is_dir() {
-        let (dnf_b, dnf_c) = measure_dnf_cache();
-        categories.push(CleanerCategory {
-            id: "dnf_cache".into(),
-            name: "Cache de Pacotes DNF".into(),
-            description: "Pacotes RPM baixados em /var/cache/dnf".into(),
-            bytes: dnf_b,
-            item_count: dnf_c,
-            requires_root: true,
-            default_selected: false,
-        });
-    }
-
-    if Path::new("/var/log/journal").is_dir() {
-        let (log_b, log_c) = dir_size_and_count(Path::new("/var/log/journal"));
-        categories.push(CleanerCategory {
-            id: "system_logs".into(),
-            name: "Logs Antigos do Sistema".into(),
-            description: "Reduz logs do systemd journal mantendo os últimos 7 dias".into(),
-            bytes: log_b,
-            item_count: log_c,
-            requires_root: true,
-            default_selected: false,
-        });
-    }
-
-    categories
-}
-
-#[tauri::command]
-pub async fn scan_cleaner() -> Result<Vec<CleanerCategory>, String> {
-    tauri::async_runtime::spawn_blocking(scan_cleaner_sync)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn run_cleaner(category_ids: Vec<String>) -> Result<CleanerResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let home = home_dir();
-        let cache_dir = std::env::var("XDG_CACHE_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| home.join(".cache"));
-        let data_dir = std::env::var("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| home.join(".local/share"));
-
-        let mut freed_bytes = 0u64;
-        let mut cleaned_ids = Vec::new();
-        let mut errors = Vec::new();
-        let mut need_apt = false;
-        let mut need_pacman = false;
-        let mut need_dnf = false;
-        let mut need_logs = false;
-
-        for id in &category_ids {
-            match id.as_str() {
-                "trash" => {
-                    let (b1, e1) = clear_dir_contents(&data_dir.join("Trash/files"), &[]);
-                    let (b2, e2) = clear_dir_contents(&data_dir.join("Trash/info"), &[]);
-                    freed_bytes = freed_bytes.saturating_add(b1).saturating_add(b2);
-                    errors.extend(e1);
-                    errors.extend(e2);
-                    cleaned_ids.push(id.clone());
-                }
-                "thumbnails" => {
-                    let (b1, e1) = clear_dir_contents(&cache_dir.join("thumbnails"), &[]);
-                    let (b2, e2) = clear_dir_contents(&cache_dir.join("cascade-files"), &[]);
-                    freed_bytes = freed_bytes.saturating_add(b1).saturating_add(b2);
-                    errors.extend(e1);
-                    errors.extend(e2);
-                    cleaned_ids.push(id.clone());
-                }
-                "user_cache" => {
-                    let (b, errs) = clear_dir_contents(&cache_dir, USER_CACHE_SKIP);
-                    freed_bytes = freed_bytes.saturating_add(b);
-                    errors.extend(errs);
-                    cleaned_ids.push(id.clone());
-                }
-                "flatpak_cache" => {
-                    if let Ok(rd) = fs::read_dir(home.join(".var/app")) {
-                        for item in rd.flatten() {
-                            let cdir = item.path().join("cache");
-                            if cdir.is_dir() {
-                                let (b, errs) = clear_dir_contents(&cdir, &[]);
-                                freed_bytes = freed_bytes.saturating_add(b);
-                                errors.extend(errs);
-                            }
-                        }
-                    }
-                    cleaned_ids.push(id.clone());
-                }
-                "user_tmp" => {
-                    if let Some(my_uid) = current_uid() {
-                        let cutoff = std::time::Duration::from_secs(24 * 3600);
-                        let now = std::time::SystemTime::now();
-                        if let Ok(rd) = fs::read_dir("/tmp") {
-                            for item in rd.flatten() {
-                                let p = item.path();
-                                let Ok(sym) = fs::symlink_metadata(&p) else {
-                                    continue;
-                                };
-                                if !sym.is_file() {
-                                    continue;
-                                }
-                                #[cfg(unix)]
-                                {
-                                    use std::os::unix::fs::MetadataExt;
-                                    if sym.uid() != my_uid {
-                                        continue;
-                                    }
-                                }
-                                if let Ok(mtime) = sym.modified() {
-                                    if now.duration_since(mtime).unwrap_or_default() >= cutoff {
-                                        let sz = sym.len();
-                                        if fs::remove_file(&p).is_ok() {
-                                            freed_bytes = freed_bytes.saturating_add(sz);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    cleaned_ids.push(id.clone());
-                }
-                "folder_icons" => {
-                    let (b, errs) = clear_folder_icons(
-                        &folder_icons_dir(),
-                        &config_file("folder-icons.json"),
-                    );
-                    freed_bytes = freed_bytes.saturating_add(b);
-                    if errs.is_empty() {
-                        cleaned_ids.push(id.clone());
-                    }
-                    errors.extend(errs);
-                }
-                "apt_cache" => need_apt = true,
-                "pacman_cache" => need_pacman = true,
-                "dnf_cache" => need_dnf = true,
-                "system_logs" => need_logs = true,
-                _ => {}
-            }
-        }
-
-        if need_apt || need_pacman || need_dnf || need_logs {
-            let apt_before = if need_apt { measure_apt_cache().0 } else { 0 };
-            let pacman_before = if need_pacman { measure_pacman_cache().0 } else { 0 };
-            let dnf_before = if need_dnf { measure_dnf_cache().0 } else { 0 };
-            let logs_before = if need_logs {
-                dir_size_and_count(Path::new("/var/log/journal")).0
-            } else {
-                0
-            };
-            let mut cmds = Vec::new();
-            if need_apt {
-                cmds.push("apt-get clean");
-            }
-            if need_pacman {
-                cmds.push("if command -v paccache >/dev/null 2>&1; then paccache -rk1; else pacman -Sc --noconfirm; fi");
-            }
-            if need_dnf {
-                cmds.push("dnf clean packages");
-            }
-            if need_logs {
-                cmds.push("journalctl --rotate && journalctl --vacuum-time=7d && if [ -r /etc/machine-id ]; then mid=$(tr -d ' \\n\\r' </etc/machine-id); for d in /var/log/journal/*/; do [ -d \"$d\" ] || continue; base=$(basename \"$d\"); if [ -n \"$mid\" ] && [ \"$base\" != \"$mid\" ] && [ -z \"$(find \"$d\" -type f -mtime -7 2>/dev/null)\" ]; then rm -rf \"$d\"; fi; done; fi");
-            }
-            let joined = cmds.join(" && ");
-            match host_command("pkexec").args(["sh", "-c", &joined]).output() {
-                Ok(out) if out.status.success() => {
-                    if need_apt {
-                        let after = measure_apt_cache().0;
-                        let freed = apt_before.saturating_sub(after);
-                        freed_bytes = freed_bytes.saturating_add(freed);
-                        if freed > 0 || after == 0 {
-                            cleaned_ids.push("apt_cache".into());
-                        }
-                    }
-                    if need_pacman {
-                        let after = measure_pacman_cache().0;
-                        let freed = pacman_before.saturating_sub(after);
-                        freed_bytes = freed_bytes.saturating_add(freed);
-                        if freed > 0 || after == 0 {
-                            cleaned_ids.push("pacman_cache".into());
-                        }
-                    }
-                    if need_dnf {
-                        let after = measure_dnf_cache().0;
-                        let freed = dnf_before.saturating_sub(after);
-                        freed_bytes = freed_bytes.saturating_add(freed);
-                        if freed > 0 || after == 0 {
-                            cleaned_ids.push("dnf_cache".into());
-                        }
-                    }
-                    if need_logs {
-                        let after = dir_size_and_count(Path::new("/var/log/journal")).0;
-                        let freed = logs_before.saturating_sub(after);
-                        freed_bytes = freed_bytes.saturating_add(freed);
-                        if freed > 0 || after == 0 {
-                            cleaned_ids.push("system_logs".into());
-                        }
-                    }
-                }
-                Ok(out) => {
-                    let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                    errors.push(if msg.is_empty() {
-                        "Autenticação cancelada ou não autorizada.".into()
-                    } else {
-                        msg
-                    });
-                }
-                Err(e) => errors.push(format!("Falha ao executar pkexec: {e}")),
-            }
-        }
-
-        CleanerResult {
-            freed_bytes,
-            cleaned_ids,
-            errors,
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -3721,7 +3276,10 @@ mod tests {
 
         let uri = url::Url::from_file_path(&file).unwrap().to_string();
         let t_file = resolve_cli_target(&uri).unwrap();
-        assert_eq!(t_file.dir, fs::canonicalize(&sub).unwrap().to_string_lossy());
+        assert_eq!(
+            t_file.dir,
+            fs::canonicalize(&sub).unwrap().to_string_lossy()
+        );
         assert_eq!(
             t_file.select.as_deref(),
             Some(fs::canonicalize(&file).unwrap().to_string_lossy().as_ref())
@@ -3923,36 +3481,23 @@ mod tests {
     }
 
     #[test]
-    fn clear_dir_contents_respects_exclusions() {
-        let d = std::env::temp_dir().join(format!("cascade-clean-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(d.join("keep_me")).unwrap();
-        fs::create_dir_all(d.join("drop_me")).unwrap();
-        fs::write(d.join("keep_me/a.bin"), vec![1u8; 64]).unwrap();
-        fs::write(d.join("drop_me/b.bin"), vec![2u8; 128]).unwrap();
-        fs::write(d.join("junk.tmp"), vec![3u8; 32]).unwrap();
-
-        let (freed, errs) = clear_dir_contents(&d, &["keep_me"]);
-        assert!(errs.is_empty());
-        assert_eq!(freed, 160);
-        assert!(d.join("keep_me/a.bin").exists());
-        assert!(!d.join("drop_me").exists());
-        assert!(!d.join("junk.tmp").exists());
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    #[test]
     fn parses_accent_colors() {
         assert_eq!(
-            parse_portal_accent_color("(<<(0.23921568691730499, 0.68235296010971069, 0.91372549533843994)>>,)"),
+            parse_portal_accent_color(
+                "(<<(0.23921568691730499, 0.68235296010971069, 0.91372549533843994)>>,)"
+            ),
             Some("#3daee9".into())
         );
         assert_eq!(parse_portal_accent_color("(<(-1.0, -1.0, -1.0)>,)"), None);
         assert_eq!(parse_portal_accent_color("(<uint32 0>,)"), None);
-        let kde = "[General]\nAccentColor=233,100,58\n[Colors:Selection]\nBackgroundNormal=61,174,233\n";
+        let kde =
+            "[General]\nAccentColor=233,100,58\n[Colors:Selection]\nBackgroundNormal=61,174,233\n";
         assert_eq!(parse_kdeglobals_accent_color(kde), Some("#e9643a".into()));
         let kde_sel = "[Colors:Selection]\nBackgroundNormal=61,174,233\n";
-        assert_eq!(parse_kdeglobals_accent_color(kde_sel), Some("#3daee9".into()));
+        assert_eq!(
+            parse_kdeglobals_accent_color(kde_sel),
+            Some("#3daee9".into())
+        );
         assert_eq!(gnome_accent_hex("teal"), Some("#2190a4"));
         assert_eq!(gnome_accent_hex("nope"), None);
     }
@@ -3967,18 +3512,26 @@ mod tests {
     #[test]
     fn parses_desktop_fonts() {
         assert_eq!(
-            parse_cosmic_font(r#"(family: "Fira Sans", weight: Normal, stretch: Normal, style: Normal)"#),
+            parse_cosmic_font(
+                r#"(family: "Fira Sans", weight: Normal, stretch: Normal, style: Normal)"#
+            ),
             Some("Fira Sans".into())
         );
         assert_eq!(parse_cosmic_font(""), None);
         assert_eq!(parse_gnome_font("Cantarell 11"), Some("Cantarell".into()));
-        assert_eq!(parse_gnome_font("Noto Sans Bold 10.5"), Some("Noto Sans Bold".into()));
+        assert_eq!(
+            parse_gnome_font("Noto Sans Bold 10.5"),
+            Some("Noto Sans Bold".into())
+        );
         assert_eq!(
             parse_kde_font("[General]\nfont=Noto Sans,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1\n"),
             Some("Noto Sans".into())
         );
         assert_eq!(parse_kde_font("[KDE]\nfont=Nope,10\n"), None);
-        assert_eq!(clean_font_family("Evil\"; } body {"), Some("Evil  body".into()));
+        assert_eq!(
+            clean_font_family("Evil\"; } body {"),
+            Some("Evil  body".into())
+        );
     }
 
     #[test]
@@ -3997,14 +3550,30 @@ mod tests {
     #[test]
     fn appearance_signals_are_filtered() {
         use super::appearance_watch::{dconf_path_matters, portal_setting_matters};
-        assert!(portal_setting_matters("org.freedesktop.appearance", "color-scheme"));
-        assert!(portal_setting_matters("org.gnome.desktop.interface", "icon-theme"));
-        assert!(portal_setting_matters("org.kde.kdeglobals.Colors:Window", "BackgroundNormal"));
-        assert!(!portal_setting_matters("org.gnome.desktop.interface", "clock-format"));
-        assert!(dconf_path_matters("/org/cinnamon/desktop/interface/gtk-theme"));
+        assert!(portal_setting_matters(
+            "org.freedesktop.appearance",
+            "color-scheme"
+        ));
+        assert!(portal_setting_matters(
+            "org.gnome.desktop.interface",
+            "icon-theme"
+        ));
+        assert!(portal_setting_matters(
+            "org.kde.kdeglobals.Colors:Window",
+            "BackgroundNormal"
+        ));
+        assert!(!portal_setting_matters(
+            "org.gnome.desktop.interface",
+            "clock-format"
+        ));
+        assert!(dconf_path_matters(
+            "/org/cinnamon/desktop/interface/gtk-theme"
+        ));
         assert!(dconf_path_matters("/org/mate/desktop/interface/icon-theme"));
         assert!(dconf_path_matters("/org/")); // a whole-tree reset
-        assert!(!dconf_path_matters("/org/gnome/desktop/background/picture-uri"));
+        assert!(!dconf_path_matters(
+            "/org/gnome/desktop/background/picture-uri"
+        ));
     }
 
     #[test]
@@ -4014,27 +3583,15 @@ mod tests {
         map.insert("XDG_DOCUMENTS_DIR".to_string(), home.clone());
         map.insert("XDG_MUSIC_DIR".to_string(), format!("{home}/"));
         map.insert("XDG_PICTURES_DIR".to_string(), format!("{home}/Fotos"));
-        assert_eq!(xdg_dir(&map, "XDG_DOCUMENTS_DIR", "DOCUMENTS", "Documents"), None);
+        assert_eq!(
+            xdg_dir(&map, "XDG_DOCUMENTS_DIR", "DOCUMENTS", "Documents"),
+            None
+        );
         assert_eq!(xdg_dir(&map, "XDG_MUSIC_DIR", "MUSIC", "Music"), None);
-        assert_eq!(xdg_dir(&map, "XDG_PICTURES_DIR", "PICTURES", "Pictures"), Some(format!("{home}/Fotos")));
-    }
-
-    #[test]
-    fn clear_folder_icons_removes_images_and_index() {
-        let d = std::env::temp_dir().join(format!("cascade-icons-clean-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        let icons = d.join("folder-icons");
-        fs::create_dir_all(&icons).unwrap();
-        fs::write(icons.join("a.png"), vec![1u8; 64]).unwrap();
-        let index = d.join("folder-icons.json");
-        fs::write(&index, "{}").unwrap();
-
-        let (freed, errs) = clear_folder_icons(&icons, &index);
-        assert!(errs.is_empty());
-        assert_eq!(freed, 64);
-        assert!(!icons.join("a.png").exists());
-        assert!(!index.exists());
-        let _ = fs::remove_dir_all(&d);
+        assert_eq!(
+            xdg_dir(&map, "XDG_PICTURES_DIR", "PICTURES", "Pictures"),
+            Some(format!("{home}/Fotos"))
+        );
     }
 
     #[test]
@@ -4047,10 +3604,14 @@ mod tests {
         assert_eq!(parse_kdeglobals_color_scheme(kde_dark), Some("dark"));
         let kde_light = "[KDE]\nLookAndFeelPackage=org.kde.breeze.desktop\n";
         assert_eq!(parse_kdeglobals_color_scheme(kde_light), Some("light"));
-        let kde_custom_dark = "[General]\nColorScheme=CatppuccinMocha\n[Colors:Window]\nBackgroundNormal=30,30,46\n";
+        let kde_custom_dark =
+            "[General]\nColorScheme=CatppuccinMocha\n[Colors:Window]\nBackgroundNormal=30,30,46\n";
         assert_eq!(parse_kdeglobals_color_scheme(kde_custom_dark), Some("dark"));
         let kde_custom_light = "[Colors:Window]\nBackgroundNormal=239,240,241\n";
-        assert_eq!(parse_kdeglobals_color_scheme(kde_custom_light), Some("light"));
+        assert_eq!(
+            parse_kdeglobals_color_scheme(kde_custom_light),
+            Some("light")
+        );
     }
 
     #[test]
@@ -4061,9 +3622,7 @@ mod tests {
 
         let make_png = |name: &str, r: u8, g: u8, b: u8| {
             let pb = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, true, 8, 8, 8).unwrap();
-            pb.fill(
-                ((r as u32) << 24) | ((g as u32) << 16) | ((b as u32) << 8) | 0xff,
-            );
+            pb.fill(((r as u32) << 24) | ((g as u32) << 16) | ((b as u32) << 8) | 0xff);
             let p = d.join(name);
             pb.savev(&p, "png", &[]).unwrap();
             p
@@ -4073,12 +3632,25 @@ mod tests {
         let dark_png = make_png("dark.png", 32, 32, 32);
         let red_png = make_png("red.png", 253, 95, 81);
         let white_svg = d.join("white.svg");
-        fs::write(&white_svg, r##"<svg><path fill="#ffffff" d="M0 0h10v10z"/></svg>"##).unwrap();
+        fs::write(
+            &white_svg,
+            r##"<svg><path fill="#ffffff" d="M0 0h10v10z"/></svg>"##,
+        )
+        .unwrap();
 
-        assert_eq!(classify_asset_tone(&white_png), Some(AssetTone::LightMonochrome));
-        assert_eq!(classify_asset_tone(&dark_png), Some(AssetTone::DarkMonochrome));
+        assert_eq!(
+            classify_asset_tone(&white_png),
+            Some(AssetTone::LightMonochrome)
+        );
+        assert_eq!(
+            classify_asset_tone(&dark_png),
+            Some(AssetTone::DarkMonochrome)
+        );
         assert_eq!(classify_asset_tone(&red_png), Some(AssetTone::Chromatic));
-        assert_eq!(classify_asset_tone(&white_svg), Some(AssetTone::LightMonochrome));
+        assert_eq!(
+            classify_asset_tone(&white_svg),
+            Some(AssetTone::LightMonochrome)
+        );
 
         let _ = fs::remove_dir_all(&d);
     }
@@ -4104,42 +3676,5 @@ mod tests {
         assert!(is_newer_version("0.2.0", "v0.2.1"));
         assert!(!is_newer_version("0.2.0", "0.2.0"));
         assert!(!is_newer_version("0.2.0", "0.1.9"));
-    }
-
-    #[test]
-    fn sanitize_appimage_env_strips_bundled_vars() {
-        let mut cmd = Command::new("echo");
-        cmd.env("LD_LIBRARY_PATH", "/tmp/.mount_Cascade/usr/lib");
-        cmd.env("GIO_EXTRA_MODULES", "/tmp/.mount_Cascade/usr/lib/gio/modules");
-        cmd.env("GTK_PATH", "/tmp/.mount_Cascade/usr/lib/gtk-3.0");
-        sanitize_appimage_env(&mut cmd);
-        let envs: Vec<_> = cmd.get_envs().collect();
-        for var in ["LD_LIBRARY_PATH", "GIO_EXTRA_MODULES", "GTK_PATH"] {
-            assert!(
-                envs.iter().any(|(k, v)| *k == var && v.is_none()),
-                "expected {var} to be removed"
-            );
-        }
-    }
-
-    #[test]
-    fn dir_size_and_count_does_not_delete_symlinks() {
-        let d = std::env::temp_dir().join(format!("cascade-symlink-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        let target = d.join("real.txt");
-        let link = d.join("link.txt");
-        fs::write(&target, vec![1u8; 42]).unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&target, &link).unwrap();
-
-        let (bytes, count) = dir_size_and_count(&d);
-        assert_eq!(bytes, 42);
-        #[cfg(unix)]
-        {
-            assert_eq!(count, 2);
-            assert!(fs::symlink_metadata(&link).is_ok());
-        }
-        let _ = fs::remove_dir_all(&d);
     }
 }
