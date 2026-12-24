@@ -106,7 +106,7 @@ A maioria dos gerenciadores de arquivos no Linux obriga você a ficar indo e vol
   - Pendrives e HDs externos aparecem automaticamente abaixo do disco principal com botões rápidos **Abrir** e **Ejetar**.
 - 🧹 **Limpeza Segura do Sistema:**
   - Limpeza sem senha para Lixeira, miniaturas, caches de apps/Flatpak e `/tmp`.
-  - Opções extras de sistema (cache do APT e logs antigos do `journalctl`) executadas com confirmação única via `pkexec`.
+  - Opções extras de sistema (cache do APT, Pacman ou DNF e logs antigos do `journalctl`) executadas com confirmação única via `pkexec`.
 - ⚡ **Transferências sem Travamentos e Integração Nativa:**
   - Cópia e movimentação em blocos em segundo plano com progresso, velocidade e botão **Cancelar** que limpa parciais.
   - Abas reordenáveis, barra de caminho editável/copiável (`Ctrl+L` / `Ctrl+Shift+C`), arrastar e soltar e clipboard nativo GTK3/GNOME.
@@ -188,8 +188,9 @@ npm run tauri build -- --bundles deb,appimage
 <a id="privacy"></a>
 ## 🔒 Privacidade e Segurança
 
-- **100% Local e Offline:** zero telemetria, zero rastreamento, zero requisições externas.
-- **Permissões sob seu controle:** ações administrativas na limpeza (`apt-get clean` / `journalctl`) só executam se você marcar explicitamente e autorizar via `pkexec`.
+- **Tudo local:** zero telemetria, zero rastreamento e uma única requisição externa: a busca por atualizações, que pergunta ao GitHub a versão mais nova uma vez por dia (a versão Flatpak não faz isso sozinha).
+- **Permissões sob seu controle:** ações administrativas na limpeza (cache do APT, Pacman ou DNF e logs do `journalctl`) só executam se você marcar explicitamente e autorizar via `pkexec`.
+- **O Flatpak aqui não isola:** um gerenciador de arquivos precisa dos seus arquivos, então a versão Flatpak acessa o sistema inteiro (`--filesystem=host`) e executa comandos fora da sandbox (`org.freedesktop.Flatpak`). Confie nela como confiaria em um app instalado por `.deb`.
 - **Armazenamento Local:** todas as preferências (tags, cores de pastas, fixados, janela) ficam salvas exclusivamente em `~/.config/cascade-files/`.
 
 ---

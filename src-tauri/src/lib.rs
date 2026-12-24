@@ -1,12 +1,20 @@
+mod cleaner;
 mod fs_ops;
-mod icons;
 #[cfg(target_os = "linux")]
 mod glass;
+mod host;
+mod icons;
 mod media_server;
 mod models;
 mod palette;
+mod paths;
+mod preview_cache;
 mod psd_preview;
+mod safe_fs;
 mod system;
+#[cfg(test)]
+mod test_dir;
+mod user_error;
 
 #[cfg(target_os = "linux")]
 use gtk::prelude::GtkWindowExt;
@@ -32,10 +40,7 @@ struct WindowState {
 }
 
 fn window_state_path() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| fs_ops::home_dir().join(".config"));
-    base.join("cascade-files/window-state.json")
+    paths::config_file("window-state.json")
 }
 
 /// Só aceita estados salvos na versão 2 (via gtk_window_get_size, sem sombras CSD).
@@ -153,12 +158,18 @@ async fn set_window_glass(
                 s.supported, s.active
             );
         }
-        Ok(GlassStatus { supported: s.supported, active: s.active })
+        Ok(GlassStatus {
+            supported: s.supported,
+            active: s.active,
+        })
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (window, enabled, radius);
-        Ok(GlassStatus { supported: false, active: false })
+        Ok(GlassStatus {
+            supported: false,
+            active: false,
+        })
     }
 }
 
@@ -170,6 +181,12 @@ pub fn run() {
             // O escopo "**" não cobre diretórios ocultos como ~/.config.
             app.asset_protocol_scope()
                 .allow_directory(system::folder_icons_dir(), false)?;
+            // As prévias ficam em ~/.cache, e o escopo "**" não inclui pastas ocultas.
+            // Sem isso só as prévias falham: não é motivo para o app não abrir.
+            if let Ok(dir) = preview_cache::preview_cache_dir() {
+                let _ = app.asset_protocol_scope().allow_directory(dir, false);
+            }
+            std::thread::spawn(preview_cache::remove_old_preview_cache);
 
             let saved = load_window_state();
             let (init_w, init_h) = saved
@@ -207,10 +224,8 @@ pub fn run() {
                         save_window_state(&win_clone);
                     }
                 }
-                WindowEvent::CloseRequested { .. } => {
-                    if WINDOW_SHOWN.load(Ordering::SeqCst) {
-                        save_window_state(&win_clone);
-                    }
+                WindowEvent::CloseRequested { .. } if WINDOW_SHOWN.load(Ordering::SeqCst) => {
+                    save_window_state(&win_clone);
                 }
                 _ => {}
             });
@@ -249,6 +264,7 @@ pub fn run() {
             system::get_pinned_paths,
             system::save_pinned_paths,
             system::has_filee,
+            system::cancel_conversion,
             system::convert_with_filee,
             system::get_initial_target,
             system::set_system_clipboard,
@@ -268,8 +284,8 @@ pub fn run() {
             system::choose_folder_icon,
             system::copy_text_to_clipboard,
             system::analyze_drive_storage,
-            system::scan_cleaner,
-            system::run_cleaner,
+            cleaner::scan_cleaner,
+            cleaner::run_cleaner,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

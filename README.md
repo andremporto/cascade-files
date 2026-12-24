@@ -37,7 +37,7 @@ Most Linux file managers force you to jump back and forth between folders, wait 
 - **Never lose context in deep folders:** Cascading **Miller Columns** keep your entire path visible side by side with fluid keyboard and mouse navigation.
 - **Inspect anything in one tap (`Space`):** Built-in **Quick Look** previews images, videos, audio, PDFs, DOCX/ODT, PSDs, and code instantly—no extra windows needed.
 - **Zero-freeze large transfers:** Copying or moving heavy folders to USB drives runs asynchronously in the background with a live progress card, speed readout, and instant **Cancel** button.
-- **See and reclaim disk space effortlessly:** Visual storage breakdown across internal and external drives plus a safe, one-click system cache cleaner.
+- **See and reclaim disk space effortlessly:** Visual storage breakdown across internal and external drives plus a safe system cache cleaner that lets you pick what goes.
 
 ### 📑 Contents
 
@@ -78,7 +78,7 @@ Most Linux file managers force you to jump back and forth between folders, wait 
   <tr>
     <td width="50%" align="center">
       <img src="docs/media/03-system-cleaner.png" alt="System Cleaner" width="100%" />
-      <br /><sub><b>System Cleaner</b> — Safe User Cleanup &amp; Optional Admin Tasks</sub>
+      <br /><sub><b>System Cleaner</b> — Pick What Goes, Confirm Before Deleting</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/media/04-dark-gallery.png" alt="Dark Mode & Gallery View" width="100%" />
@@ -105,8 +105,9 @@ Most Linux file managers force you to jump back and forth between folders, wait 
   - Interactive donut chart breaking down **Apps**, **Images**, **Documents**, **Videos**, **Audio**, and **System & Other**.
   - External SSDs and USB flash drives appear automatically below the main disk with quick **Open** and **Eject** actions.
 - 🧹 **Safe System Cleaner:**
+  - Pick exactly which caches go, and confirm the list before anything is deleted. Deletion is permanent and includes the Trash if it is selected.
   - Passwordless user-space cleanup for Trash, media thumbnails, application/Flatpak caches, and `/tmp`.
-  - Optional admin tasks (APT package cache and old `journalctl` logs) executed with a single `pkexec` confirmation.
+  - Optional admin tasks (APT, Pacman or DNF package cache and old `journalctl` logs) executed with a single `pkexec` confirmation.
 - ⚡ **Zero-Freeze Background Transfers & OS Integration:**
   - Chunked async copy/move with live progress card, speed indicator, and **Cancel** button that cleans up partial files.
   - Reorderable tabs, editable/copyable path bar (`Ctrl+L` / `Ctrl+Shift+C`), cross-pane drag-and-drop, and full GTK3/GNOME clipboard sync.
@@ -188,8 +189,9 @@ npm run tauri build -- --bundles deb,appimage
 <a id="privacy"></a>
 ## 🔒 Privacy & Security
 
-- **100% Local & Offline:** Zero telemetry, zero analytics, zero external network requests.
-- **User-Controlled Permissions:** System-level cleanup (`apt-get clean` / `journalctl`) only runs when explicitly selected and authorized via `pkexec`.
+- **Local by Design:** Zero telemetry, zero analytics, and a single external request: the update check, which asks GitHub for the latest version once a day (the Flatpak version does not do it on its own).
+- **User-Controlled Permissions:** System-level cleanup (APT, Pacman or DNF package cache, and `journalctl` logs) only runs when explicitly selected and authorized via `pkexec`.
+- **Flatpak is not a sandbox here:** a file manager needs your files, so the Flatpak version has access to the whole system (`--filesystem=host`) and runs commands outside the sandbox (`org.freedesktop.Flatpak`). Treat it like an app installed from a `.deb`.
 - **Local Storage:** Preferences (tags, folder colors, pinned folders, window geometry) are persisted strictly in `~/.config/cascade-files/`.
 
 ---
