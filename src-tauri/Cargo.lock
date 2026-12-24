@@ -412,6 +412,7 @@ dependencies = [
  "gdk",
  "gdk-pixbuf",
  "gtk",
+ "libc",
  "serde",
  "serde_json",
  "tauri",
