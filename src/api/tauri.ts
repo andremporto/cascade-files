@@ -2,6 +2,8 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type {
   AppCandidate,
   CleanerCategory,
+  CleanerCategoryId,
+  FsIssue,
   CleanerResult,
   DriveInfo,
   DriveStorageReport,
@@ -37,6 +39,7 @@ export const api = {
     invoke<FileEntry>("rename_entry", { oldPath, newName }),
   copyEntries: (sources: string[], destDir: string) =>
     invoke<FileEntry[]>("copy_entries", { sources, destDir }),
+  cancelConversion: () => invoke<void>("cancel_conversion"),
   cancelTransfer: (id: string) => invoke<void>("cancel_transfer", { id }),
   sameFilesystem: (source: string, dest: string) =>
     invoke<boolean>("same_filesystem", { source, dest }),
@@ -44,8 +47,8 @@ export const api = {
     invoke<FileEntry[]>("move_entries", { sources, destDir }),
   moveToTrash: (paths: string[]) => invoke<void>("move_to_trash", { paths }),
   restoreFromTrash: (paths: string[]) => invoke<string[]>("restore_from_trash", { paths }),
-  deletePermanently: (paths: string[]) => invoke<void>("delete_permanently", { paths }),
-  emptyTrash: () => invoke<void>("empty_trash"),
+  deletePermanently: (paths: string[]) => invoke<FsIssue[]>("delete_permanently", { paths }),
+  emptyTrash: () => invoke<FsIssue[]>("empty_trash"),
   getDiskSpace: (path: string) => invoke<SpaceInfo>("get_disk_space", { path }),
   getSidebarPlaces: () => invoke<SidebarPlace[]>("get_sidebar_places"),
   getSpecialFolders: () => invoke<Record<string, string>>("get_special_folders"),
@@ -93,7 +96,8 @@ export const api = {
   analyzeDriveStorage: (mountPoint: string) =>
     invoke<DriveStorageReport>("analyze_drive_storage", { mountPoint }),
   scanCleaner: () => invoke<CleanerCategory[]>("scan_cleaner"),
-  runCleaner: (categoryIds: string[]) => invoke<CleanerResult>("run_cleaner", { categoryIds }),
+  runCleaner: (categoryIds: CleanerCategoryId[], selectedParts: Record<string, string[]>) =>
+    invoke<CleanerResult>("run_cleaner", { categoryIds, selectedParts }),
 };
 
 export const getAssetUrl = (path: string, version?: string | number | null) => {
