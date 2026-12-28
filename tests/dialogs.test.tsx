@@ -6,9 +6,10 @@ import { CleanerConfirmDialog } from "../src/components/CleanerConfirmDialog.tsx
 import { CleanerResultPanel } from "../src/components/CleanerResultPanel.tsx";
 import { Dialogs } from "../src/components/Dialogs.tsx";
 import { Sidebar } from "../src/components/Sidebar.tsx";
+import { TransferQuestionDialog } from "../src/components/TransferQuestionDialog.tsx";
 import { I18nProvider } from "../src/i18n/index.tsx";
 import { TRANSLATIONS } from "../src/i18n/translations.ts";
-import type { CleanerCategory, CleanerResult, DialogState } from "../src/types/files.ts";
+import type { CleanerCategory, CleanerResult, DialogState, TransferQuestion } from "../src/types/files.ts";
 import { confirmable } from "../src/utils/cleanerSelection.ts";
 import { caches, category, issue, part, result, trash } from "./fixtures.ts";
 
@@ -22,6 +23,46 @@ const textOf = (content: ReactNode) =>
     .replace(/\s+/g, " ");
 
 const nothing = () => {};
+
+const asking = (question: TransferQuestion["question"]) =>
+  textOf(
+    <TransferQuestionDialog asked={{ id: "tr-1", number: 1, kind: "copy", question }} onAnswer={nothing} />,
+  );
+
+test("um nome em uso oferece só o que serve para os dois itens", () => {
+  const file = { isDir: false, size: 2048, modified: 1000 };
+  const folder = { isDir: true, size: 0, modified: 2000 };
+  const base = { about: "conflict", name: "x", multiple: true } as const;
+  const no = { canReplace: false, canMerge: false };
+  const files = asking({
+    ...base, ...no, source: { ...file, modified: 5000 }, existing: file, canReplace: true,
+  });
+  assert.match(files, /“x” já existe aqui/);
+  assert.match(files, /Sendo copiado 2,0 KiB [^S]*mais recente/);
+  assert.match(files, /Ignorar.*Manter os dois.*Substituir/);
+  assert.doesNotMatch(files, /Mesclar/);
+  const folders = asking({ ...base, ...no, source: folder, existing: folder, canMerge: true });
+  assert.match(folders, /Nada dela é apagado.*Mesclar/);
+  assert.doesNotMatch(folders, /Substituir|mais recente/);
+  const mixed = asking({ ...base, ...no, source: file, existing: folder });
+  assert.match(mixed, /um não pode substituir o outro/);
+  assert.doesNotMatch(mixed, /Mesclar|Substituir /);
+});
+
+test("a falta de espaço diz quanto falta antes de copiar", () => {
+  const text = asking({ about: "noSpace", needed: 3 * 1024 ** 3, available: 1024 ** 3 });
+  assert.match(text, /São necessários 3,0 GiB, e o disco tem 1,0 GiB livres/);
+  assert.match(text, /Cancelar.*Continuar assim mesmo/);
+});
+
+test("uma falha só oferece seguir se houver outros itens", () => {
+  const failed = { about: "failed", error: "error:noPermission:a.txt", canRetry: true } as const;
+  const many = asking({ ...failed, multiple: true });
+  assert.match(many, /a\.txt: Você não tem permissão/);
+  assert.match(many, /Cancelar.*Ignorar.*Tentar de novo/);
+  assert.doesNotMatch(asking({ ...failed, multiple: false }), /Ignorar/);
+  assert.doesNotMatch(asking({ ...failed, canRetry: false, multiple: true }), /Tentar/);
+});
 
 /** A confirmação de tudo o que está em `items`, dado o que a pessoa tinha marcado. */
 const confirmation = (items: CleanerCategory[], selected: string[], before = items) => {

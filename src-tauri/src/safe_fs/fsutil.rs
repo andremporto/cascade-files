@@ -5,6 +5,7 @@ use crate::models::{FsIssue, IssueKind};
 use std::ffi::{CString, OsString};
 use std::fs;
 use std::io;
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -76,6 +77,76 @@ pub(crate) fn dir_refusal(path: &Path) -> Option<IssueKind> {
     is_mounted(path, &meta, device).then_some(IssueKind::OtherDevice)
 }
 
+/// O espaço do disco em que uma pasta está.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DiskSpace {
+    /// Livre para quem não é administrador.
+    pub(crate) available: u64,
+    blocks: u64,
+    kind: libc::__fsword_t,
+    /// Uma cópia dentro dele divide os blocos com a origem.
+    pub(crate) clones: bool,
+}
+
+impl DiskSpace {
+    /// `None` se o disco não diz, como alguns de rede.
+    pub(crate) fn of(dir: &Path) -> Option<Self> {
+        const BTRFS: libc::__fsword_t = 0x9123_683E;
+        const XFS: libc::__fsword_t = 0x5846_5342;
+        const BCACHEFS: libc::__fsword_t = 0xCA45_1A4E;
+        let path = CString::new(dir.as_os_str().as_bytes()).ok()?;
+        // SAFETY: zero é um valor válido para os dois tipos, e o caminho termina em NUL.
+        let (space, kind) = unsafe {
+            let mut space: libc::statvfs = std::mem::zeroed();
+            let mut kind: libc::statfs = std::mem::zeroed();
+            if libc::statvfs(path.as_ptr(), &mut space) != 0
+                || libc::statfs(path.as_ptr(), &mut kind) != 0
+            {
+                return None;
+            }
+            (space, kind.f_type)
+        };
+        (space.f_blocks > 0).then(|| Self {
+            available: space.f_bavail.saturating_mul(space.f_frsize),
+            blocks: space.f_blocks,
+            kind,
+            clones: [BTRFS, XFS, BCACHEFS].contains(&kind),
+        })
+    }
+
+    /// Igual em todas as montagens de um mesmo disco.
+    pub(crate) fn id(&self) -> (libc::__fsword_t, u64) {
+        (self.kind, self.blocks)
+    }
+}
+
+/// Uma pasta já aberta no disco em que `path` vai ficar. A pasta dele pode aceitar
+/// arquivos novos e não se deixar ler: aí serve uma acima dela, no mesmo disco.
+pub(crate) fn open_disk_of(path: &Path) -> io::Result<fs::File> {
+    let parent = path.parent().unwrap_or(path);
+    let refused = match fs::File::open(parent) {
+        Ok(dir) => return Ok(dir),
+        Err(e) => e,
+    };
+    let device = fs::metadata(parent)?.dev();
+    fs::canonicalize(parent)?
+        .ancestors()
+        .filter_map(|dir| fs::File::open(dir).ok())
+        .find(|dir| dir.metadata().is_ok_and(|meta| meta.dev() == device))
+        .ok_or(refused)
+}
+
+/// Espera o disco de `file` gravar tudo o que já foi escrito nele. Um erro de gravação
+/// só aparece aqui se `file` foi aberto antes dela.
+pub(crate) fn flush_disk(file: &fs::File) -> io::Result<()> {
+    // SAFETY: o descritor fica aberto durante a chamada.
+    if unsafe { libc::syncfs(file.as_raw_fd()) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// O que o arquivo ocupa; um arquivo esparso ocupa menos que o tamanho.
 pub(crate) fn disk_size(meta: &fs::Metadata) -> u64 {
     meta.len().min(meta.blocks().saturating_mul(512))
@@ -118,7 +189,6 @@ pub(crate) fn open_dir_nofollow(path: &Path) -> io::Result<fs::File> {
 /// Caminho que passa pelo descritor aberto: trocar a pasta por um link no meio
 /// da exclusão não desvia o que é apagado.
 pub(crate) fn fd_path(handle: &fs::File) -> PathBuf {
-    use std::os::fd::AsRawFd;
     PathBuf::from(format!("/proc/self/fd/{}", handle.as_raw_fd()))
 }
 

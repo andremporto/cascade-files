@@ -13,6 +13,7 @@ import { IssuesDialog } from "./components/IssuesDialog";
 import { useCleaner } from "./hooks/useCleaner";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useSilentDisks } from "./hooks/useSilentDisks";
+import { useTransferQuestions } from "./hooks/useTransferQuestions";
 import { useTrash } from "./hooks/useTrash";
 import { GalleryView } from "./components/GalleryView";
 import { MillerColumns } from "./components/MillerColumns";
@@ -29,6 +30,7 @@ import { StorageView } from "./components/StorageView";
 import { TabBar } from "./components/TabBar";
 import { TopBar } from "./components/TopBar";
 import { TraditionalView } from "./components/TraditionalView";
+import { TransferQuestionDialog } from "./components/TransferQuestionDialog";
 import type {
   ClipboardState,
   ColumnData,
@@ -113,6 +115,10 @@ const makeTab = (): TabState => ({
   history: { stack: [], index: -1 },
   search: "",
 });
+
+/** Demora o bastante para valer um cartão? Um que surge e some logo só distrai. */
+const isLongTransfer = (t: TransferProgress & { startedAt: number }) =>
+  t.bytesTotal >= 2 * 1024 * 1024 || Date.now() - t.startedAt > 250;
 
 export default function App() {
   const [places, setPlaces] = useState<SidebarPlace[]>([]);
@@ -909,30 +915,45 @@ export default function App() {
 
   const paste = async (destDir?: string) => {
     const targetDir = destDir ?? activeCol?.path;
-    if (!targetDir || isVirtual(targetDir)) return;
+    // Todo motivo para não colar aparece: um Ctrl+V sem efeito nenhum parece defeito.
+    if (!targetDir || isVirtual(targetDir)) {
+      notify(t("errorInvalidDestination"));
+      return;
+    }
+    if (pasting.current) {
+      notify(t("pasteBusy"));
+      return;
+    }
     let sourceMode = clipboard.mode;
     let sourcePaths = clipboard.paths;
+    let unread: unknown = null;
     try {
       const sys = await api.getSystemClipboard();
       if (sys.paths.length > 0) {
         sourceMode = sys.mode;
         sourcePaths = sys.paths;
       }
-    } catch {
-      // Fallback para área de transferência interna se a leitura do SO falhar
+    } catch (e) {
+      // Sem ler a do sistema, ainda serve o que foi copiado aqui.
+      unread = e;
     }
-    if (!sourcePaths.length || pasting.current) return;
+    if (!sourcePaths.length) {
+      if (unread) notifyError(unread);
+      else notify(t("nothingToPaste"));
+      return;
+    }
+    if (pasting.current) return;
     pasting.current = true;
     try {
       if (sourceMode === "cut") {
-        await api.moveEntries(sourcePaths, targetDir, t("copyLabel"));
+        const { skipped } = await api.moveEntries(sourcePaths, targetDir, t("copyLabel"));
         setClipboard({ mode: "copy", paths: [] });
         setOsHasFiles(false);
         api.setSystemClipboard([], false).catch(() => {});
-        notify(t("itemsMoved"));
+        notify(skipped ? t("transferSkipped", { count: skipped }) : t("itemsMoved"));
       } else {
-        await api.copyEntries(sourcePaths, targetDir, t("copyLabel"));
-        notify(t("itemsPasted"));
+        const { skipped } = await api.copyEntries(sourcePaths, targetDir, t("copyLabel"));
+        notify(skipped ? t("transferSkipped", { count: skipped }) : t("itemsPasted"));
       }
     } catch (e) {
       notifyError(e);
@@ -950,6 +971,8 @@ export default function App() {
     reload: reloadColumns,
     askDelete: (entries) => setDialog({ type: "confirmDeleteWithoutTrash", entries }),
   });
+
+  const transferQuestions = useTransferQuestions();
 
   const silentDisks = useSilentDisks(inTrash, reloadColumns);
 
@@ -1066,11 +1089,19 @@ export default function App() {
     if (!shouldCopy && paths.every((p) => parentOf(p) === destPath)) return;
     try {
       if (shouldCopy) {
-        await api.copyEntries(paths, destPath, t("copyLabel"));
-        notify(t("itemsCopiedToast", { count: paths.length }));
+        const { skipped } = await api.copyEntries(paths, destPath, t("copyLabel"));
+        notify(
+          skipped
+            ? t("transferSkipped", { count: skipped })
+            : t("itemsCopiedToast", { count: paths.length }),
+        );
       } else {
-        await api.moveEntries(paths, destPath, t("copyLabel"));
-        notify(t("itemsMovedToast", { count: paths.length }));
+        const { skipped } = await api.moveEntries(paths, destPath, t("copyLabel"));
+        notify(
+          skipped
+            ? t("transferSkipped", { count: skipped })
+            : t("itemsMovedToast", { count: paths.length }),
+        );
       }
     } catch (e) {
       notifyError(e);
@@ -1748,6 +1779,13 @@ export default function App() {
     };
   }, []);
 
+  // Enquanto o disco grava não chega nenhum aviso: o cartão tem de aparecer sozinho.
+  useEffect(() => {
+    if (Object.values(transfers).every(isLongTransfer)) return;
+    const timer = window.setTimeout(() => setTransfers((prev) => ({ ...prev })), 300);
+    return () => window.clearTimeout(timer);
+  }, [transfers]);
+
   const selPath = selectedEntry?.path ?? null;
   const selMod = selectedEntry?.modified ?? null;
   const selSize = selectedEntry?.size ?? null;
@@ -2154,12 +2192,17 @@ export default function App() {
           onClose={trash.dismissFailure}
         />
       )}
-      {Object.values(transfers).some(
-        (t) => t.bytesTotal >= 2 * 1024 * 1024 || Date.now() - t.startedAt > 250,
-      ) && (
+      {transferQuestions.question && (
+        <TransferQuestionDialog
+          key={`${transferQuestions.question.id}/${transferQuestions.question.number}`}
+          asked={transferQuestions.question}
+          onAnswer={(reply) => transferQuestions.answer(transferQuestions.question!, reply)}
+        />
+      )}
+      {Object.values(transfers).some(isLongTransfer) && (
         <div className="transfer-stack" aria-live="polite">
           {Object.values(transfers)
-            .filter((t) => t.bytesTotal >= 2 * 1024 * 1024 || Date.now() - t.startedAt > 250)
+            .filter(isLongTransfer)
             .map((t) => {
               const pct =
                 t.bytesTotal > 0 ? Math.min(100, Math.round((t.bytesDone / t.bytesTotal) * 100)) : 0;
@@ -2167,17 +2210,21 @@ export default function App() {
                 <div key={t.id} className="transfer-card">
                   <div className="transfer-head">
                     <strong>
-                      {t.kind === "move" ? i18n.t("movingProgress") : i18n.t("copyingProgress")} {pct}%
+                      {t.flushing
+                        ? i18n.t("flushingProgress")
+                        : `${i18n.t(t.kind === "move" ? "movingProgress" : "copyingProgress")} ${pct}%`}
                     </strong>
-                    <button
-                      type="button"
-                      className="transfer-cancel"
-                      onClick={() => void api.cancelTransfer(t.id)}
-                    >
-                      {i18n.t("cancel")}
-                    </button>
+                    {!t.flushing && (
+                      <button
+                        type="button"
+                        className="transfer-cancel"
+                        onClick={() => void api.cancelTransfer(t.id)}
+                      >
+                        {i18n.t("cancel")}
+                      </button>
+                    )}
                   </div>
-                  {t.currentFile && <div className="transfer-file">{t.currentFile}</div>}
+                  {t.currentFile && !t.flushing && <div className="transfer-file">{t.currentFile}</div>}
                   <div className="transfer-bar">
                     <div className="transfer-fill" style={{ width: `${pct}%` }} />
                   </div>
@@ -2185,7 +2232,7 @@ export default function App() {
                     <span>
                       {formatBytes(t.bytesDone, resolvedLang)} / {formatBytes(t.bytesTotal, resolvedLang)}
                     </span>
-                    {t.bytesPerSec > 0 && <span>{formatBytes(t.bytesPerSec, resolvedLang)}/s</span>}
+                    {t.bytesPerSec > 0 && !t.flushing && <span>{formatBytes(t.bytesPerSec, resolvedLang)}/s</span>}
                   </div>
                 </div>
               );

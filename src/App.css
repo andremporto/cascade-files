@@ -624,7 +624,7 @@ img[data-loading] { background: transparent !important; border-color: transparen
   height: 32px; padding: 0; margin: 0 4px; border-radius: 6px;
 }
 .list-row > span { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list-row:nth-child(odd) { background: var(--bg-zebra); }
+.list-row.zebra { background: var(--bg-zebra); }
 .list-row:hover { background: var(--bg-hover); }
 .list-row.selected {
   background: var(--sel-bg);
@@ -662,6 +662,9 @@ img[data-loading] { background: transparent !important; border-color: transparen
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   padding: 1px 5px; border-radius: 4px;
 }
+/* numa pasta grande toda linha tem a mesma altura, a de um nome em duas linhas */
+.grid-container.uniform .grid-card { height: calc(var(--zoom-grid-box, 74px) + 24px + 2.5em); }
+.grid-container.uniform .grid-card:has(> .tag-dots) .grid-label { -webkit-line-clamp: 1; }
 .grid-card.selected .grid-label { background: var(--sel-bg); color: var(--sel-fg); font-weight: 500; }
 
 /* tabs */
@@ -1328,6 +1331,23 @@ img.gallery-media {
 .cleaner-part-path {
   font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+
+/* perguntas de uma cópia em andamento */
+.transfer-reason { overflow-wrap: anywhere; user-select: text; }
+.transfer-all {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  margin-top: 10px; font-size: 12.5px; cursor: pointer;
+}
+.modal-dlg .transfer-actions { flex-wrap: wrap; }
+.modal-dlg:has(.transfer-sides) { width: 460px; }
+.modal-dlg:has(.transfer-sides) h3 { overflow-wrap: anywhere; }
+.transfer-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.transfer-side {
+  display: flex; flex-direction: column; gap: 3px; padding: 9px 10px; font-size: 12px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+}
+.transfer-side span { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.transfer-side em { font-style: normal; font-weight: 600; color: var(--text); }
 
 /* file transfer progress */
 .transfer-stack {

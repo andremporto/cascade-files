@@ -295,6 +295,7 @@ export type UserErrorCode =
   | "intoItself"
   | "transferCancelled"
   | "sourceKept"
+  | "notFlushed"
   | "trashFailed"
   | "notInTrash"
   | "noRestoreInfo"
@@ -407,6 +408,53 @@ export interface UpdateInfo {
   skippedFlatpak: boolean;
 }
 
+/** O que uma cópia pergunta no meio do caminho; ver src-tauri/src/transfer.rs. */
+export interface TransferQuestion {
+  id: string;
+  number: number;
+  kind: "copy" | "move";
+  question:
+    | { about: "failed"; error: string; canRetry: boolean; multiple: boolean }
+    | { about: "noSpace"; needed: number; available: number }
+    | {
+        about: "conflict";
+        name: string;
+        source: TransferSide;
+        existing: TransferSide;
+        canReplace: boolean;
+        canMerge: boolean;
+        multiple: boolean;
+      };
+}
+
+/** Um dos dois itens que disputam o mesmo nome. */
+export interface TransferSide {
+  isDir: boolean;
+  size: number;
+  modified: number | null;
+}
+
+export type TransferChoice =
+  | "cancel"
+  | "proceed"
+  | "retry"
+  | "skip"
+  | "keepBoth"
+  | "replace"
+  | "merge";
+
+export interface TransferAnswer {
+  choice: TransferChoice;
+  /** Vale também para as próximas perguntas iguais. */
+  all: boolean;
+}
+
+export interface Transferred {
+  entries: FileEntry[];
+  /** Quantos itens a pessoa mandou deixar de fora. */
+  skipped: number;
+}
+
 export interface TransferProgress {
   id: string;
   kind: "copy" | "move";
@@ -416,6 +464,8 @@ export interface TransferProgress {
   filesDone: number;
   filesTotal: number;
   bytesPerSec: number;
+  /** Tudo foi copiado, e falta o disco gravar: não há mais o que cancelar. */
+  flushing: boolean;
   done: boolean;
   cancelled: boolean;
 }

@@ -323,17 +323,18 @@ pub struct CleanerResult {
     pub stopped: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferProgress {
     pub id: String,
-    pub kind: String,
+    pub kind: crate::transfer::Kind,
     pub current_file: String,
     pub bytes_done: u64,
     pub bytes_total: u64,
     pub files_done: u64,
     pub files_total: u64,
     pub bytes_per_sec: u64,
+    pub flushing: bool,
     pub done: bool,
     pub cancelled: bool,
 }
